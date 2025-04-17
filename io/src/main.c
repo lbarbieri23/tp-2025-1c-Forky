@@ -20,13 +20,16 @@ int main(int argc, char* argv[]) {
 	config = config_create(path);
     free(path);
 
-    char* puertoDeKernel = malloc(4);   //Iniciar conexión-cliente con Kernel
-    puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
+    //Iniciar conexión-cliente con Kernel
+    char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
     log_info(logger, "Conectando a Kernel en puerto %s", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
-    free(puertoDeKernel);
+
     //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
     //send(conexionKernel, &x, sizeof(x), MSG_WAITALL);
+
+    config_destroy(config);
+    log_destroy(logger);
 
     return 0;
 }

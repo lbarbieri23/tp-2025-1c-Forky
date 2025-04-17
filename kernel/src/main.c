@@ -5,6 +5,7 @@
 #include<commons/log.h>
 #include<commons/string.h>
 #include<commons/config.h>
+#include<commons/collections/list.h>
 #include<readline/readline.h>
 #include<unistd.h>
 
@@ -24,32 +25,42 @@ int main(int argc, char* argv[]) {
 	config = config_create(path);
     free(path);
 
-    char* puertoDeMemoria = malloc(4);   //Iniciar conexión-cliente con Memoria
-    puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
+    //Iniciar conexión-cliente con Memoria
+    char* puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
     log_info(logger, "Conectando a memoria en puerto %s", puertoDeMemoria); 
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
-    free(puertoDeMemoria);
+
     //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
     //send(conexionMemoria, &x, sizeof(x), MSG_WAITALL);
 
     
-    char* puertoCPU1 = malloc(4);     //Iniciar conexión-server con CPU
-    puertoCPU1 = config_get_string_value(config, "PUERTOCPU1");
+    //Iniciar conexión-server con CPU
+    char* puertoCPU1 = config_get_string_value(config, "PUERTOCPU1");
     log_info(logger, "Esperando conexión de CPU en puerto %s", puertoCPU1); 
     int conexionCPU1 = crearServidor(puertoCPU1);
-    free(puertoCPU1);
+
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
     //recv(conexionCPU1, &x, sizeof(x), MSG_WAITALL);
 
 
-    char* puertoIO1 = malloc(4);     //Iniciar conexión-server con I/O
-    puertoIO1 = config_get_string_value(config, "PUERTOIO1");
+    //Iniciar conexión-server con I/O
+    char* puertoIO1 = config_get_string_value(config, "PUERTOIO1");
     log_info(logger, "Esperando conexion de IO en puerto %s", puertoIO1); 
     int conexionIO1 = crearServidor(puertoIO1);
-    free(puertoIO1);
+
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
     //recv(conexionIO1, &x, sizeof(x), MSG_WAITALL);
 
+    t_list* modulos = list_create();
+    list_add(modulos, "CPU");
+    list_add(modulos, "IO");
+
+    log_info(logger, "Primer modulo en lista: %s", (char*) list_get(modulos, 0));
+
+    list_destroy(modulos);
+
+    config_destroy(config);
+    log_destroy(logger);
 
     return 0;
 }

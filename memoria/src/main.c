@@ -18,21 +18,24 @@ int main(int argc, char* argv[]) {
 	config = config_create(path);
     free(path);                 
     
-    char* puerto1 = malloc(4);     //Iniciar conexión-server con Kernel
-    puerto1 = config_get_string_value(config, "PUERTO1");
+    //Iniciar conexión-server con Kernel
+    char* puerto1 = config_get_string_value(config, "PUERTO1");
     log_info(logger, "Esperando conexión del Kernel en puerto %s", puerto1);
     int conexionKernel = crearServidor(puerto1);
-    free(puerto1);
+ 
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
     //recv(conexionKernel, &x, sizeof(x), MSG_WAITALL);
 
-    char* puerto2 = malloc(4);     //Iniciar conexión-server con CPU
-    puerto2 = config_get_string_value(config, "PUERTO2");
+    //Iniciar conexión-server con CPU
+    char* puerto2 = config_get_string_value(config, "PUERTO2");
     log_info(logger, "Esperando conexión de CPU en puerto %s", puerto2);
     int conexionCPU = crearServidor(puerto2);
-    free(puerto2);
+
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
     //recv(conexionCPU, &x, sizeof(x), MSG_WAITALL);
+
+    config_destroy(config);
+    log_destroy(logger);
 
     return 0;
 }
