@@ -5,8 +5,12 @@
 
 #include<netdb.h>
 
+int crearServidor(char* puerto);
+
 int main(int argc, char* argv[]) {
     saludar("memoria");
+
+    t_log* logger = log_create("memoria.log", "MEMORIA", true, LOG_LEVEL_INFO);
 
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
@@ -16,7 +20,7 @@ int main(int argc, char* argv[]) {
     
     char* puerto1 = malloc(4);     //Iniciar conexión-server con Kernel
     puerto1 = config_get_string_value(config, "PUERTO1");
-    printf("Abriendo puerto %s\n", puerto1);
+    log_info(logger, "Esperando conexión del Kernel en puerto %s", puerto1);
     int conexionKernel = crearServidor(puerto1);
     free(puerto1);
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
@@ -24,7 +28,7 @@ int main(int argc, char* argv[]) {
 
     char* puerto2 = malloc(4);     //Iniciar conexión-server con CPU
     puerto2 = config_get_string_value(config, "PUERTO2");
-    printf("Abriendo puerto %s\n", puerto2);
+    log_info(logger, "Esperando conexión de CPU en puerto %s", puerto2);
     int conexionCPU = crearServidor(puerto2);
     free(puerto2);
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)

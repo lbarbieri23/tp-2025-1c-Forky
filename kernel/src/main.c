@@ -10,9 +10,14 @@
 
 #include<netdb.h>
 
+int conectarAServidor(char* puerto);
+int crearServidor(char* puerto);
+
 int main(int argc, char* argv[]) {
     saludar("kernel");
     
+    t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
+
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/kernel.config");
@@ -21,7 +26,7 @@ int main(int argc, char* argv[]) {
 
     char* puertoDeMemoria = malloc(4);   //Iniciar conexión-cliente con Memoria
     puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
-    printf("Abriendo puerto %s\n", puertoDeMemoria);
+    log_info(logger, "Conectando a memoria en puerto %s", puertoDeMemoria); 
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
     free(puertoDeMemoria);
     //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
@@ -30,7 +35,7 @@ int main(int argc, char* argv[]) {
     
     char* puertoCPU1 = malloc(4);     //Iniciar conexión-server con CPU
     puertoCPU1 = config_get_string_value(config, "PUERTOCPU1");
-    printf("Abriendo puerto %s\n", puertoCPU1);
+    log_info(logger, "Esperando conexión de CPU en puerto %s", puertoCPU1); 
     int conexionCPU1 = crearServidor(puertoCPU1);
     free(puertoCPU1);
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
@@ -39,7 +44,7 @@ int main(int argc, char* argv[]) {
 
     char* puertoIO1 = malloc(4);     //Iniciar conexión-server con I/O
     puertoIO1 = config_get_string_value(config, "PUERTOIO1");
-    printf("Abriendo puerto %s\n", puertoIO1);
+    log_info(logger, "Esperando conexion de IO en puerto %s", puertoIO1); 
     int conexionIO1 = crearServidor(puertoIO1);
     free(puertoIO1);
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)

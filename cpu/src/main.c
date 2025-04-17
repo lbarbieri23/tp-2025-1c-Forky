@@ -7,8 +7,12 @@
 #include<stdio.h>
 #include<stdlib.h>
 
+int conectarAServidor(char* puerto);
+
 int main(int argc, char* argv[]) {
     saludar("cpu");
+
+    t_log* logger = log_create("cpu.log", "CPU", true, LOG_LEVEL_INFO);
 
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
@@ -16,11 +20,9 @@ int main(int argc, char* argv[]) {
 	config = config_create(path);
     free(path);
 
-    
-
     char* puertoDeMemoria = malloc(4);   //Iniciar conexión-cliente con Memoria
     puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
-    printf("Abriendo puerto %s\n", puertoDeMemoria);
+    log_info(logger, "Conectando a Memoria en puerto %s", puertoDeMemoria);
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
     free(puertoDeMemoria);
     //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
@@ -29,7 +31,7 @@ int main(int argc, char* argv[]) {
  
     char* puertoDeKernel = malloc(4);   //Iniciar conexión-cliente con Kernel
     puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
-    printf("Abriendo puerto %s\n", puertoDeKernel);
+    log_info(logger, "Conectando a Kernel en puerto %s", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
     free(puertoDeKernel);
     //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
