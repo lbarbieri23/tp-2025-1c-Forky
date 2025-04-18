@@ -93,6 +93,6 @@ $(DEPS): $$(shell find $$(patsubst %lib/,%src/,$$(dir $$@)) -iname "*.c" -or -in
 $(sort $(dir $(OUT) $(OBJS))):
 	mkdir -pv $@
 
-.PHONY: checkConexionInicial
-checkConexionInicial:
-	@echo "✔️ checkConexionInicial OK"
+.PHONY: check1-conexioninicial
+check1-conexioninicial:
+	@echo "✔️ check1-conexioninicial OK"
