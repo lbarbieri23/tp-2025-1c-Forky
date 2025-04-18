@@ -95,4 +95,5 @@ $(sort $(dir $(OUT) $(OBJS))):
 
 .PHONY: check1-conexioninicial
 check1-conexioninicial:
-	@echo "✔️ check1-conexioninicial OK"
+	@echo "check1-conexioninicial OK"
+
