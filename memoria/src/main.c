@@ -5,7 +5,39 @@
 
 #include<netdb.h>
 
+typedef struct{
+    uint32_t pid;
+    uint32_t pc;
+    uint32_t me;
+    uint32_t mt;
+} t_pcb;
+
+typedef struct{
+    uint32_t size;
+    uint32_t offset;
+    void* stream;
+} t_buffer;
+
+typedef struct{
+    uint8_t cod_op;
+    t_buffer* buffer;
+} t_paquete;
+
 int crearServidor(char* puerto);
+
+t_pcb* deserializar_pcb(t_buffer* buffer){
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    void* stream = buffer->stream;
+
+    memcpy(&(pcb->pid), stream, sizeof(uint32_t));
+    stream += sizeof(uint32_t);
+    memcpy(&(pcb->pc), stream, sizeof(uint32_t));
+    stream += sizeof(uint32_t);
+    memcpy(&(pcb->me), stream, sizeof(uint32_t));
+    stream += sizeof(uint32_t);
+    memcpy(&(pcb->mt), stream, sizeof(uint32_t));
+    return pcb;
+}
 
 int main(int argc, char* argv[]) {
     saludar("memoria");
@@ -26,13 +58,34 @@ int main(int argc, char* argv[]) {
     //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
     //recv(conexionKernel, &x, sizeof(x), MSG_WAITALL);
 
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->buffer = malloc(sizeof(t_buffer));
+
+    recv(conexionKernel, &(paquete->cod_op), sizeof(uint8_t), 0);
+    recv(conexionKernel, &(paquete->buffer->size), sizeof(uint32_t), 0);
+    paquete->buffer->stream = malloc(paquete->buffer->size);
+    recv(conexionKernel, paquete->buffer->stream, paquete->buffer->size, 0);
+
+    switch (paquete->cod_op)
+    {
+    case 9:
+        t_pcb* pcb = deserializar_pcb(paquete->buffer);
+        printf("llegó \n");
+        free(pcb);
+        break;
+    
+    default:
+        printf("no llegó :(");
+        break;
+    }
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+    
     //Iniciar conexión-server con CPU
     char* puerto2 = config_get_string_value(config, "PUERTO2");
     log_info(logger, "Esperando conexión de CPU en puerto %s", puerto2);
     int conexionCPU = crearServidor(puerto2);
-
-    //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
-    //recv(conexionCPU, &x, sizeof(x), MSG_WAITALL);
 
     config_destroy(config);
     log_destroy(logger);

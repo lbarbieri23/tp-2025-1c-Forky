@@ -24,17 +24,12 @@ int main(int argc, char* argv[]) {
     char* puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
     log_info(logger, "Conectando a Memoria en puerto %s", puertoDeMemoria);
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionMemoria, &x, sizeof(x), MSG_WAITALL);
 
  
     //Iniciar conexión-cliente con Kernel
     char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
     log_info(logger, "Conectando a Kernel en puerto %s", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
-    
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionKernel, &x, sizeof(x), MSG_WAITALL);
 
     config_destroy(config);
     log_destroy(logger);

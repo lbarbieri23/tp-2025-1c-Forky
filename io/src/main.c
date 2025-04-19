@@ -25,8 +25,6 @@ int main(int argc, char* argv[]) {
     log_info(logger, "Conectando a Kernel en puerto %s", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
 
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionKernel, &x, sizeof(x), MSG_WAITALL);
 
     config_destroy(config);
     log_destroy(logger);

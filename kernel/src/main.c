@@ -14,9 +14,74 @@
 int conectarAServidor(char* puerto);
 int crearServidor(char* puerto);
 
+typedef struct{
+    uint32_t pid;
+    uint32_t pc;
+    uint32_t me;
+    uint32_t mt;
+} t_pcb;
+
+typedef struct{
+    uint32_t size;
+    uint32_t offset;
+    void* stream;
+} t_buffer;
+
+typedef struct{
+    uint8_t cod_op;
+    t_buffer* buffer;
+} t_paquete;
+
+t_buffer* serializar_pcb (t_pcb* pcb){
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+
+    buffer->size = sizeof(uint32_t) * 4;
+    buffer->offset = 0;
+    buffer->stream = malloc(buffer->size);
+
+    memcpy(buffer->stream + buffer->offset, &pcb->pid, sizeof(uint32_t));
+    buffer->offset += sizeof(uint32_t);
+    memcpy(buffer->stream + buffer->offset, &pcb->pc, sizeof(uint32_t));
+    buffer->offset += sizeof(uint32_t);
+    memcpy(buffer->stream + buffer->offset, &pcb->me, sizeof(uint32_t));
+    buffer->offset += sizeof(uint32_t);
+    memcpy(buffer->stream + buffer->offset, &pcb->mt, sizeof(uint32_t));
+    buffer->offset += sizeof(uint32_t);
+
+    return buffer;
+}
+
+void enviar_pcb(int socket, t_pcb* pcb, int cod_op){
+    t_paquete* paquete = malloc(sizeof(t_paquete));
+    paquete->cod_op = cod_op;
+    paquete->buffer = serializar_pcb(pcb);
+
+    void* a_enviar = malloc(paquete->buffer->size + sizeof(uint8_t) + sizeof(uint32_t));
+    int offset = 0;
+
+    memcpy(a_enviar + offset, &(paquete->cod_op), sizeof(uint8_t));
+    offset += sizeof(uint8_t);
+    memcpy(a_enviar + offset, &(paquete->buffer->size), sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+    memcpy(a_enviar + offset, &(paquete->buffer->stream), paquete->buffer->size);
+
+    send(socket, a_enviar, paquete->buffer->size + offset, 0);
+
+    free(a_enviar);
+    free(paquete->buffer->stream);
+    free(paquete->buffer);
+    free(paquete);
+}
+
 int main(int argc, char* argv[]) {
     saludar("kernel");
     
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    pcb->me = 1;
+    pcb->mt = 1;
+    pcb->pc = 1;
+    pcb->pid = 1;
+
     t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
 
     t_config* config;           //Iniciar Configuración
@@ -30,8 +95,7 @@ int main(int argc, char* argv[]) {
     log_info(logger, "Conectando a memoria en puerto %s", puertoDeMemoria); 
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
 
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionMemoria, &x, sizeof(x), MSG_WAITALL);
+    enviar_pcb(conexionMemoria, pcb, 9);
 
     
     //Iniciar conexión-server con CPU
@@ -39,17 +103,12 @@ int main(int argc, char* argv[]) {
     log_info(logger, "Esperando conexión de CPU en puerto %s", puertoCPU1); 
     int conexionCPU1 = crearServidor(puertoCPU1);
 
-    //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
-    //recv(conexionCPU1, &x, sizeof(x), MSG_WAITALL);
-
 
     //Iniciar conexión-server con I/O
     char* puertoIO1 = config_get_string_value(config, "PUERTOIO1");
     log_info(logger, "Esperando conexion de IO en puerto %s", puertoIO1); 
     int conexionIO1 = crearServidor(puertoIO1);
 
-    //Para recibir mensajes (en una variable x inicializada)(del mismo tipo que envía)
-    //recv(conexionIO1, &x, sizeof(x), MSG_WAITALL);
 
     t_list* modulos = list_create();
     list_add(modulos, "CPU");
