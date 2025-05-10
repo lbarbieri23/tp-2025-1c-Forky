@@ -9,7 +9,7 @@
 
 int main(int argc, char* argv[]) {
     saludar("io");
-    sleep(6);
+    
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/io.config");

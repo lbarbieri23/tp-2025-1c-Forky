@@ -181,7 +181,7 @@ t_generico* recibir_generico(int socket, int32_t* codop) {
 
 int main(int argc, char* argv[]) {
     saludar("kernel");
-    sleep(2);
+    
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/kernel.config");
@@ -210,7 +210,7 @@ int main(int argc, char* argv[]) {
 
     t_generico* generic = crear_generico(444, 12345, "Hola");
 
-    char* sEXOO = readline("delay>");
+    char* delay = readline("enter para enviar paquete a memoria");>");
     uint8_t codigo_operacion = 1;
     enviar_generico(conexionMemoria, 250, generic);
     destroy_generico(generic);

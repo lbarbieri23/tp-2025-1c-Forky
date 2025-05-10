@@ -9,7 +9,7 @@
 
 int main(int argc, char* argv[]) {
     saludar("cpu");
-    sleep(4);
+    
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/cpu.config");
