@@ -9,7 +9,7 @@
 
 int main(int argc, char* argv[]) {
     saludar("io");
-
+    sleep(6);
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/io.config");
@@ -21,8 +21,8 @@ int main(int argc, char* argv[]) {
     printf("Abriendo puerto %s\n", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
     free(puertoDeKernel);
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionKernel, &x, sizeof(x), MSG_WAITALL);
+    //Conexiones hechas-------------------------------------------------
+    printf("\n\n\n\n\n\n\n\n\n\n\n");
 
     return 0;
 }

@@ -9,31 +9,27 @@
 
 int main(int argc, char* argv[]) {
     saludar("cpu");
-
+    sleep(4);
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/cpu.config");
 	config = config_create(path);
     free(path);
 
-    
-
     char* puertoDeMemoria = malloc(4);   //Iniciar conexión-cliente con Memoria
     puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
     printf("Abriendo puerto %s\n", puertoDeMemoria);
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
     free(puertoDeMemoria);
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionMemoria, &x, sizeof(x), MSG_WAITALL);
-
- 
+     
     char* puertoDeKernel = malloc(4);   //Iniciar conexión-cliente con Kernel
     puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
     printf("Abriendo puerto %s\n", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
     free(puertoDeKernel);
-    //Para enviar mensajes (con una variable x inicializada)(del mismo tipo que recibe)
-    //send(conexionKernel, &x, sizeof(x), MSG_WAITALL);
+    //Conexiones hechas-------------------------------------------------
+    printf("\n\n\n\n\n\n\n\n\n\n\n");
+
 
     return 0;
 }
