@@ -1,11 +1,10 @@
 #include <utils/hello.h>
-#include<commons/log.h>
-#include<commons/config.h>
-#include<unistd.h>
+#include <utils/funcionesComunes.h>
+#include <utils/tads.h>
+#include <commons/log.h>
+#include <commons/config.h>
+#include <commons/string.h>
 
-#include<netdb.h>
-#include<stdio.h>
-#include<stdlib.h>
 
 int main(int argc, char* argv[]) {
     saludar("cpu");
@@ -21,12 +20,14 @@ int main(int argc, char* argv[]) {
     printf("Abriendo puerto %s\n", puertoDeMemoria);
     int conexionMemoria = conectarAServidor(puertoDeMemoria);
     free(puertoDeMemoria);
+    printf("ConexiónMemoria: %d\n", conexionMemoria);
      
     char* puertoDeKernel = malloc(4);   //Iniciar conexión-cliente con Kernel
     puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
     printf("Abriendo puerto %s\n", puertoDeKernel);
     int conexionKernel = conectarAServidor(puertoDeKernel);
     free(puertoDeKernel);
+    printf("ConexiónKernel: %d\n", conexionKernel);
     //Conexiones hechas-------------------------------------------------
     printf("\n\n\n\n\n\n\n\n\n\n\n");
 
@@ -34,38 +35,5 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-
-int conectarAServidor(char puerto[4]){
-    //Crear socket
-    int err;
-    struct addrinfo hints, *server_info;
-
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-
-    err = getaddrinfo("127.0.0.1", puerto, &hints, &server_info);
-
-    int fd_conexion = socket(server_info->ai_family, 
-                            server_info->ai_socktype,
-                            server_info->ai_protocol);
-
-    //accept
-    err = connect(fd_conexion, server_info->ai_addr, server_info->ai_addrlen);
-    freeaddrinfo(server_info);
-    printf("Conexión establecida en puerto %s\n", puerto);
-    size_t bytes;
-    int32_t handshake = 1;
-    int32_t result;
-    bytes = send(fd_conexion, &handshake, sizeof(int32_t), MSG_NOSIGNAL);
-    bytes = recv(fd_conexion, &result, sizeof(int32_t), MSG_WAITALL);
-    if (result == 0)
-    {
-        printf("Conexión exitosa!\n");
-    }else{
-        printf("Conexión fallida T-T\n");
-    }      
-    return fd_conexion;
-}
 
 
