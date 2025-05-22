@@ -23,7 +23,6 @@ int main(int argc, char* argv[]) {
     printf("ConexiónKernel: %d\n", conexionKernel);
     //Conexiones hechas-------------------------------------------------
     printf("\n\n\n\n\n\n\n\n\n\n\n");
-
     
 
     return 0;

@@ -1,9 +1,5 @@
 #include <utils/funcionesComunes.h>
 
-void miFuncion() {
-    printf("Esta es mi función personalizada!\n");
-}
-
 int crearServidor(char puerto[4]){
     //Crear socket
     int err;
@@ -31,6 +27,10 @@ int crearServidor(char puerto[4]){
         return -1;  //Terminar
     }
 
+    return fd_escucha;
+}
+
+int aceptarCliente(int fd_escucha) {
     //accept
     int fd_conexion = accept(fd_escucha, NULL, NULL);
     //printf("Conexión establecida en puerto %s\n", puerto);

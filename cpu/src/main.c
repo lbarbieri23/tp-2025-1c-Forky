@@ -32,6 +32,19 @@ int main(int argc, char* argv[]) {
     printf("\n\n\n\n\n\n\n\n\n\n\n");
 
 
+    //uint8_t codop = 0;
+    //while (true)
+    //{
+        //fetch
+        //t_pedido_instruccion* pedido = crear_pedido_instruccion(proceso->pid, 1);
+        //enviar_pedido_instruccion(conexionMemoria, 0, pedido);
+        //t_instruccion* instruccion = recibir_instruccion(conexionMemoria, &codop);
+
+        //decode
+        //printf("Nose veamos %d\n", instruccion->operacion);
+    //}
+    
+    
     return 0;
 }
 
