@@ -17,9 +17,16 @@ void miFuncion();
 /**
  * @brief Crea un servidor que escucha en el puerto especificado.
  * @param puerto El puerto en el que el servidor escuchará (string de 4 caracteres).
- * @return El file descriptor del socket conectado.
+ * @return El file descriptor del socket bindeado.
  */
 int crearServidor(char puerto[4]);
+
+/**
+ * @brief Acepta un cliente intentándose conectar.
+ * @param fd_escucha El puerto previamente bindeado donde se conecta un cliente.
+ * @return El file descriptor de la conexión.
+ */
+int aceptarCliente(int fd_escucha);
 
 /**
  * @brief Conecta con un servidor en el puerto especificado.
