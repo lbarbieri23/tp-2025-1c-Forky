@@ -55,6 +55,7 @@ int main(int argc, char* argv[]) {
     
     
     //Esto es lo que Memoria necesita de Kernel
+    /*
     uint8_t codop=0;
     t_proceso* proceso = crear_proceso(4, 4, "proceso4");   //Proceso de ejemplo. Memoria necesita el PID del proceso, el tamaño en bytes, y el nombre
                                                             //del archivo de pseudocódigo con las instrucciones del proceso
@@ -66,9 +67,10 @@ int main(int argc, char* argv[]) {
     }else{
         printf("Error\n");
     }
-
+    */
 
     //Esto es lo que CPU necesita de Kernel
+    /*
     t_pcb* pcb=crear_pcb(4, 1);                 //PCB de ejemplo
     enviar_pcb(conexionesCPU[0], 1, pcb);       //CPU recibe un PCB para ejecutar el proceso con el mismo PID
     pcb = recibir_pcb(conexionesCPU[0], &codop);//CPU le devuelve el PCB con el Program Counter actualizado
@@ -90,7 +92,7 @@ int main(int argc, char* argv[]) {
         printf("Ejecución realizada\n");
         break;   
     }
-    
+    */
     
     pthread_join(hilo, NULL);
     return 0;

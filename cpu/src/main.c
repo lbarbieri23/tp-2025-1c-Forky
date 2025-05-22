@@ -68,19 +68,15 @@ int main(int argc, char* argv[]) {
         } else if (instruccion->operacion == DUMP_MEMORY) {
             log_info(logger, "## PID: %d - Ejecutando: DUMP_MEMORY", contexto->pid);
             codop=6;//Proceso requiere Memory Dump
-            nUEVO=6;
         } else if (instruccion->operacion == EXIT) {
             log_info(logger, "## PID: %d - Ejecutando: EXIT\n", contexto->pid);
             codop=7;//Exit
-            nUEVO=7;
         } else {
             printf("Operación desconocida");
             free(instruccion);
         }
         contexto->pc++;
-        printf("Codop %d\n", codop);
         enviar_pcb(conexionKernel, codop, contexto);
-        sleep(10);
     }
     
     
