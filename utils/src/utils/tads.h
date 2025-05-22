@@ -14,7 +14,7 @@ typedef struct {
 
 /**
  * @brief Crea una estructura proceso y asigna los valores a sus campos.
- * @return Puntero a la estructura proceso creada.
+ * @param string nombre del archivo de pseudocódigo del proceso (ver /memoria/procesos).
  */
 t_proceso* crear_proceso(uint32_t pid, uint32_t tamanio, const char* string);
 
@@ -127,6 +127,17 @@ typedef struct {    //Faltan funciones asociadas
 
 t_pcb* crear_pcb(uint32_t pid, uint32_t pc);
 
+void destroy_pcb(t_pcb* pcb);
+
+t_buffer* serializar_pcb(t_pcb *pcb);
+
+t_pcb* deserializar_pcb(t_buffer *buffer);
+
+void* empaquetar_pcb(uint8_t codigo_operacion, t_pcb* pcb, uint32_t* tamanio_total);
+
+int enviar_pcb(int socket, uint8_t codigo_operacion, t_pcb *pcb);
+
+t_pcb* recibir_pcb(int socket, uint8_t* codop);
 
 typedef struct {
     uint32_t pid;
@@ -158,10 +169,7 @@ int enviar_pedido_instruccion(int socket, uint8_t codigo_operacion, t_pedido_ins
  */
 t_pedido_instruccion* recibir_pedido_instruccion(int socket, uint8_t* codop);
 
-typedef struct tads
-{
-    /* data */
-};
+
 
 
 

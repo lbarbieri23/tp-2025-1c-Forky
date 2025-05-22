@@ -257,3 +257,87 @@ t_pedido_instruccion* recibir_pedido_instruccion(int socket, uint8_t* codop){
     buffer_destroy(buffer);
     return pedido;
 }
+//-------------------------------------Fin t_pedido_instruccion-------------------------------------//
+//-------------------------------------t_pcb-------------------------------------//
+
+t_pcb* crear_pcb(uint32_t pid, uint32_t pc){
+    t_pcb* pcb = malloc(sizeof(t_pcb));
+    pcb->pid = pid;
+    pcb->pc = pc;
+    pcb->metricas_estado = list_create();
+    pcb->metricas_tiempo = list_create();
+    return pcb;
+}
+
+void destroy_pcb(t_pcb* pcb){
+    list_destroy_and_destroy_elements(pcb->metricas_estado, free);
+    list_destroy_and_destroy_elements(pcb->metricas_tiempo, free);
+    free(pcb);
+}
+
+t_buffer* serializar_pcb(t_pcb *pcb){
+    t_buffer *buffer = buffer_create(
+        sizeof(uint32_t) + // Tamaño de pid
+        sizeof(uint32_t)   // Tamaño de pc
+           // No hace falta enviar metricas_estado
+           // No hace falta enviar metricas_tiempo
+    );
+    buffer_add_uint32(buffer, pcb->pid); //Añadir pid
+    buffer_add_uint32(buffer, pcb->pc); //Añadir pc
+    return buffer;
+}
+
+t_pcb* deserializar_pcb(t_buffer *buffer){
+    t_pcb *pcb = malloc(sizeof(t_pcb));
+    //pasamos el stream de datos: {pid + pc} a t_pcb
+
+    pcb->pid = buffer_read_uint32(buffer);       //sacamos pid, queda {pc}
+    pcb->pc = buffer_read_uint32(buffer);       //sacamo pc, queda {}
+
+    return pcb;
+}
+
+void* empaquetar_pcb(uint8_t codigo_operacion, t_pcb* pcb, uint32_t* tamanio_total){
+    t_buffer* buffer = serializar_pcb(pcb);
+
+    *tamanio_total =   (sizeof(uint8_t) + //tamaño de codigo_operacion
+                        sizeof(uint32_t)+ //tamaño del buffer->size
+                        buffer->size);    //tamaño del buffer->stream
+
+    void* stream = malloc(*tamanio_total);
+    int offset = 0;
+    memcpy(stream + offset, &codigo_operacion, sizeof(uint8_t)); // stream = {codop}
+    offset += sizeof(uint8_t);  //desplazar el offset
+    memcpy(stream + offset, &(buffer->size), sizeof(uint32_t));    // stream = {codop + buffer->size}
+    offset += sizeof(uint32_t); //desplazar el offset
+    memcpy(stream + offset, (buffer->stream), buffer->size); // stream = {codop + buffer->size + buffer->stream}
+    buffer_destroy(buffer); // Liberar el buffer
+
+    return stream;
+}
+
+int enviar_pcb(int socket, uint8_t codigo_operacion, t_pcb *pcb){   
+    uint32_t tamano_total;   //variable para dejar el tamaño de lo que se envía, dado por empaquetar_proceso()
+    
+    void *pcb_empaquetado = empaquetar_pcb(codigo_operacion, pcb, &tamano_total);
+    send(socket, pcb_empaquetado, tamano_total, 0);
+    free(pcb_empaquetado);
+    return 0; // Éxito
+}
+
+t_pcb* recibir_pcb(int socket, uint8_t* codop){ 
+    //paquete entero= {codigo_operacion + tamaño_del_buffer + pid + pc}
+    recv(socket, codop, sizeof(uint8_t), 0);   //sacamos codigo_operacion
+    //queda  paquete= {tamaño_del_buffer + pid + pc}
+    
+    uint32_t tamanio=0;
+    recv(socket, &tamanio, sizeof(uint32_t), 0);    //sacamos tamaño_del_buffer
+    //queda  paquete= {pid + pc}
+
+    t_buffer* buffer = buffer_create(tamanio);    //creamos un buffer del tamaño y...
+    recv(socket, buffer->stream, buffer->size, 0);//guardamos ahí el resto de los datos
+
+    t_pcb* pcb = deserializar_pcb(buffer);
+    buffer_destroy(buffer);
+    return pcb;
+}

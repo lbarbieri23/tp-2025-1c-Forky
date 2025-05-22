@@ -43,7 +43,6 @@ t_list* crear_lista_instrucciones(char* path) {
         } else {
             printf("Operación desconocida: %s\n", palabra1);
             free(instruccion);
-            continue;
         }
         printf("Operación: %s, Parametro1: %d, Parametro2: %d\n", palabra1, instruccion->parametro1, instruccion->parametro2);
         list_add(instrucciones, instruccion);
@@ -60,13 +59,11 @@ typedef struct {
 
 void* manejarCPU(void* arg) {
     int conexionCPU = *(int*)arg;
-    printf("\n\n\n\n\n\nManejando CPU en el hilo: %d\n", conexionCPU);
     uint8_t codop;
     while (codop!=-1)
     {
         t_pedido_instruccion* recibido = recibir_pedido_instruccion(conexionCPU, &codop);
-        printf("Pedido de instrucción recibido: PID: %d, PC: %d\n", recibido->pid, recibido->pc);
-        printf("List size: %d\n", list_size(lista_procesos_memoria));
+
         for (int i = 0; i < list_size(lista_procesos_memoria); i++)
         {
             t_proceso_memoria* proceso_memoria = list_get(lista_procesos_memoria, i);
@@ -78,8 +75,8 @@ void* manejarCPU(void* arg) {
                     free(recibido);
                     break;
                 }else{
-                    printf("PC dentro de rango\n");
                     t_instruccion* instruccion = list_get(proceso_memoria->instrucciones, recibido->pc);
+                    
                     enviar_instruccion(conexionCPU, 0, instruccion);
                     free(recibido);
                 }
@@ -91,7 +88,6 @@ void* manejarCPU(void* arg) {
 }
 
 void* aceptarCPUs(void* fd_escucha) {
-    printf("Hola desde el hilo n.n \n");
     for (int i = 0; i != 3; i++)
     {
         int conexionCPU = aceptarCliente(*(int*)fd_escucha);
@@ -110,6 +106,8 @@ int main(int argc, char* argv[]) {
     string_append(&path, "/memoria.config");
 	config = config_create(path);
     free(path);                 
+    
+    t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
 
     char* puerto2 = malloc(4);     //Iniciar server para CPU
     puerto2 = config_get_string_value(config, "PUERTO2");
@@ -123,7 +121,9 @@ int main(int argc, char* argv[]) {
     puerto1 = config_get_string_value(config, "PUERTO1");
     printf("Abriendo puerto %s\n", puerto1);
     int conexionKernel = crearServidor(puerto1);
+    log_info(logger, "## Kernel Conectado - FD del socket: %d", conexionKernel);
     conexionKernel = aceptarCliente(conexionKernel);
+    
     free(puerto1);
 
     //Conexiones hechas-------------------------------------------------
@@ -132,7 +132,7 @@ int main(int argc, char* argv[]) {
     lista_procesos_memoria = list_create();
     int espacio_total = 4096;
     int espacio_ocupado = 0;
-    uint8_t codop = 133;
+    uint8_t codop = 0;
     
     size_t bytes;
     while (codop != -1)
@@ -149,19 +149,17 @@ int main(int argc, char* argv[]) {
         pthread_mutex_lock(&mutex);
         list_add(lista_procesos_memoria, proceso_memoria);
         pthread_mutex_unlock(&mutex);
+        log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %d", proceso->pid, proceso->tamanio);
         free(path);
         free(proceso->str_proceso);
         free(proceso);
 
         uint8_t ok = 1;
         send(conexionKernel, &ok, sizeof(uint8_t), 0);
-        sleep(4);
-        printf("A\n");
-        
-
     }
 
     pthread_join(hilo, NULL);
+    log_destroy(logger);
     return 0;
 }
 
