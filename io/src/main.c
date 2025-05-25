@@ -34,8 +34,8 @@ int main(int argc, char* argv[]) {
     //Bucle de atención a peticiones I/O
     while (1) {
         uint8_t codop;
-        // recibir_generico encapsula recibir operacion + buffer + deserializar en t_generico
-        t_generico* gen = recibir_generico(conexionKernel, &codop);
+        // recibir_proceso encapsula recibir operacion + buffer + deserializar en t_proceso
+        t_proceso* gen = recibir_proceso(conexionKernel, &codop);
 
         if (codop == OP_IO_REQUEST) {  //OP_IO_REQUEST DEBE SER CONFIGURADO EN EL KERNEL
             int pid    = gen->data1;   //
@@ -46,13 +46,13 @@ int main(int argc, char* argv[]) {
             log_info(logger, "PID %d: fin I/O", pid);
 
             // Enviar respuesta de completado
-            t_generico* resp = crear_generico(pid);
-            enviar_generico(conexionKernel, OP_IO_COMPLETE, resp); //OP_IO_COMPLETE DEBE SER CONFIGURADO EN EL KERNEL
-            destroy_generico(resp);
+            t_proceso* resp = crear_proceso(pid);
+            enviar_proceso(conexionKernel, OP_IO_COMPLETE, resp); //OP_IO_COMPLETE DEBE SER CONFIGURADO EN EL KERNEL
+            destroy_proceso(resp);
         }
 
         // Liberar estructura recibida
-        destroy_generico(gen);
+        destroy_proceso(gen);
     }
 
     //Cierre (no alcanzado)

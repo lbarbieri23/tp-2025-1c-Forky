@@ -34,12 +34,33 @@ int aceptarCliente(int fd_escucha);
  * @return El file descriptor del socket conectado.
  */
 int conectarAServidor(char puerto[4]);
+typedef struct {
+    uint32_t data1;
+    uint32_t data2;
+    char*    str_generico;
+    uint32_t string_length;
+} t_generico;
 
+t_generico* crear_generico(uint32_t param1, uint32_t param2, const char* str);
+
+int enviar_generico(int socket, uint8_t op_code, t_generico* gen);
+
+t_generico* recibir_generico(int socket, uint8_t* op_code);
+
+void string_a_generico(t_generico* generico, const char* str_generico);
+
+void destroy_generico(t_generico* gen);
 typedef struct {
     uint32_t size; // Tamaño del payload
     uint32_t offset; // Desplazamiento dentro del payload
     void* stream; // Payload
 } t_buffer;
+
+t_buffer *serializar_generico(t_generico *generico); 
+
+t_generico* deserializar_generico(t_buffer *buffer);
+
+void* empaquetar_generico(uint8_t codigo_operacion, t_generico* generico, uint32_t* tamanio_total);
 
 /**
  * @brief Autoexplicativo je
