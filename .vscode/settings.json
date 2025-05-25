@@ -3,6 +3,7 @@
     "files.associations": {
         "stdlib.h": "c",
         "list.h": "c",
-        "string.h": "c"
+        "string.h": "c",
+        "config.h": "c"
     }
 }
