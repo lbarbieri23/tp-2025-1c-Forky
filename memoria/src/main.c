@@ -6,6 +6,10 @@
 #include <commons/string.h>
 #include <pthread.h>
 
+// Códigos de operación según consigna
+#define OP_NEW_PCB          5  //INIT_PROC
+#define OP_GET_INSTRUCTIONS 11
+
 t_list* lista_procesos_memoria;
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -129,7 +133,7 @@ int main(int argc, char* argv[]) {
     //Conexiones hechas-------------------------------------------------
     printf("\n\n\n\n\n\n\n\n\n\n\n");
 
-    lista_procesos_memoria = list_create();
+    /*lista_procesos_memoria = list_create();
     int espacio_total = 4096;
     int espacio_ocupado = 0;
     uint8_t codop = 0;
@@ -156,9 +160,36 @@ int main(int argc, char* argv[]) {
 
         uint8_t ok = 1;
         send(conexionKernel, &ok, sizeof(uint8_t), 0);
+    }*/
+
+    while (1) {
+    int client_fd = aceptarCliente(conexionKernel);
+    uint8_t op;
+    t_generico* req = recibir_generico(client_fd, &op);
+    if (!req) {
+        close(client_fd);
+        continue;
     }
 
-    pthread_join(hilo, NULL);
+    if (op == OP_NEW_PCB) {
+        // INIT_PROC: devolvemos OK
+        t_generico* ok = crear_generico(0, 0, "OK");
+        enviar_generico(client_fd, OP_NEW_PCB, ok);
+        destroy_generico(ok);
+    }
+    else if (op == OP_GET_INSTRUCTIONS) {
+        // GET_INSTRUCTIONS: devolvemos siempre 3 intrucciones
+        t_generico* resp = crear_generico(0, 0, "NOOP;NOOP;EXIT");
+        enviar_generico(client_fd, OP_GET_INSTRUCTIONS, resp);
+        destroy_generico(resp);
+    }
+    // Ignorar otras ops…
+
+    destroy_generico(req);
+    close(client_fd);
+}
+
+    //pthread_join(hilo, NULL);
     log_destroy(logger);
     return 0;
 }
