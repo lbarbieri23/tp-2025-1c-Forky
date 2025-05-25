@@ -5,6 +5,7 @@
 #include <commons/config.h>
 #include <commons/string.h>
 
+
 #define OP_NEW_PCB          10  // código que usa CPU→Kernel para inyectar
 #define OP_DISPATCH         12  // código que usa Kernel→CPU para despachar
 #define OP_IO_REQUEST       20  // CPU→Kernel: solicita I/O
