@@ -14,8 +14,6 @@
 #define OP_GET_INSTRUCTIONS 11  // CPU→Memoria pidiendo instrucciones
 
 
-//comentario para commit
-
 int main(int argc, char* argv[]) {
     saludar("cpu");
     
@@ -46,7 +44,6 @@ int main(int argc, char* argv[]) {
     while (true)
     {
         // 1) Recibo el PCB del Kernel
-        // t_pcb* contexto = recibir_pcb(conexionKernel, &codop);
         t_generico* gen_k = recibir_generico(conexionKernel, &codop);
         t_pcb*      contexto = malloc(sizeof(t_pcb));
         contexto->pid = gen_k->data1;
@@ -54,10 +51,6 @@ int main(int argc, char* argv[]) {
         destroy_generico(gen_k);
         //fetch
         log_info(logger, "## PID: %d - FETCH - Program Counter: %d", contexto->pid, contexto->pc);
-        
-        /*t_pedido_instruccion* pedido = crear_pedido_instruccion(contexto->pid, contexto->pc);
-        enviar_pedido_instruccion(conexionMemoria, 0, pedido);
-        t_instruccion* instruccion = recibir_instruccion(conexionMemoria, &codop);*/
 
        // 2) Le pido instrucciones a Memoria usando t_generico
         t_generico* req_mem = crear_generico(contexto->pid, contexto->pc, "");
@@ -117,7 +110,7 @@ int main(int argc, char* argv[]) {
             printf("Operación desconocida");
         }
         contexto->pc++;
-        /*enviar_pcb(conexionKernel, codop, contexto);*/
+
         t_generico* resp_k = crear_generico(contexto->pid, contexto->pc, "");
         enviar_generico(conexionKernel, OP_DISPATCH, resp_k);
         destroy_generico(resp_k);

@@ -22,8 +22,8 @@ void destroy_generico(t_generico* generico) {
 }
 
 int enviar_generico(int socket, uint8_t codigo_operacion, t_generico *generico) {
-    uint32_t tamano_total;   //variable para dejar el tamaño de lo que se envía, dado por empaquetar_generico()
-    
+    uint32_t tamano_total;
+    tamano_total = sizeof(uint32_t);   //variable para dejar el tamaño de lo que se envía, dado por empaquetar_generico()
     void *generico_empaquetado = empaquetar_generico(codigo_operacion, generico, &tamano_total);
     send(socket, generico_empaquetado, tamano_total, 0);
     free(generico_empaquetado);

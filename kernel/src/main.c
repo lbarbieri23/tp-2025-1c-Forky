@@ -18,6 +18,7 @@
 #define OP_DISPATCH         12
 #define OP_IO_REQUEST       20
 #define OP_IO_COMPLETE      21
+#define OP_GET_FREE_SPACE   12
 
 #define KERNEL_CONFIG_PATH "kernel.config"
 
@@ -94,7 +95,21 @@ int main(int argc, char* argv[]) {
 
             uint8_t op_code;
             t_generico* res = recibir_generico(fd_mem, &op_code);
-            // Aquí se podría parsear res->string a instrucciones
+
+        // lineas nuevas //
+
+        t_generico* req_free = crear_generico(0, 0, NULL);
+        enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free);
+        destroy_generico(req_free);
+
+        uint8_t op_free;
+        t_generico* res_free = recibir_generico(fd_mem, &op_free);
+        log_info(logger, "Espacio libre (mock): %s", res_free->str_generico);
+        destroy_generico(res_free);
+
+        // fin lineas nuevas //
+
+            // Aca se podría parsear res->string a instrucciones
             destroy_generico(res);
 
             list_add(cola_ready, pcb);

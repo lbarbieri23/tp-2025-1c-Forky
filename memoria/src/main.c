@@ -1,5 +1,5 @@
 #include <utils/hello.h>
-#include <utils/funcionesComunes.h>
+#include "../../utils/src/utils/funcionesComunes.h"
 #include <utils/tads.h>
 #include <commons/log.h>
 #include <commons/config.h>
@@ -9,6 +9,7 @@
 // Códigos de operación según consigna
 #define OP_NEW_PCB          5  //INIT_PROC
 #define OP_GET_INSTRUCTIONS 11
+#define OP_GET_FREE_SPACE   12
 
 t_list* lista_procesos_memoria;
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -133,34 +134,6 @@ int main(int argc, char* argv[]) {
     //Conexiones hechas-------------------------------------------------
     printf("\n\n\n\n\n\n\n\n\n\n\n");
 
-    /*lista_procesos_memoria = list_create();
-    int espacio_total = 4096;
-    int espacio_ocupado = 0;
-    uint8_t codop = 0;
-    
-    size_t bytes;
-    while (codop != -1)
-    {
-        // manejar kernel
-        t_proceso* proceso = recibir_proceso(conexionKernel, &codop);
-        char* path= getcwd(NULL, 0);    
-        string_append(&path, "/procesos/");
-        string_append(&path, proceso->str_proceso);
-	    printf("Abriendo proceso: %s\n", path);
-        t_proceso_memoria* proceso_memoria = malloc(sizeof(t_proceso_memoria));
-        proceso_memoria->instrucciones = crear_lista_instrucciones(path);
-        proceso_memoria->pid = proceso->pid;
-        pthread_mutex_lock(&mutex);
-        list_add(lista_procesos_memoria, proceso_memoria);
-        pthread_mutex_unlock(&mutex);
-        log_info(logger, "## PID: %d - Proceso Creado - Tamaño: %d", proceso->pid, proceso->tamanio);
-        free(path);
-        free(proceso->str_proceso);
-        free(proceso);
-
-        uint8_t ok = 1;
-        send(conexionKernel, &ok, sizeof(uint8_t), 0);
-    }*/
 
     while (1) {
     int client_fd = aceptarCliente(conexionKernel);
@@ -179,15 +152,31 @@ int main(int argc, char* argv[]) {
     }
     else if (op == OP_GET_INSTRUCTIONS) {
         // GET_INSTRUCTIONS: devolvemos siempre 3 intrucciones
-        t_generico* resp = crear_generico(0, 0, "NOOP;NOOP;EXIT");
-        enviar_generico(client_fd, OP_GET_INSTRUCTIONS, resp);
-        destroy_generico(resp);
+        const char* instrucciones[] = {"READ","WRITE","IO","HANDSHAKE","FIN"};
+    int count = sizeof(instrucciones)/sizeof(instrucciones[0]);
+    char lista[1024] = {0};
+    for (int i = 0; i < count; i++) {
+        strcat(lista, instrucciones[i]);
+        if (i < count - 1) strcat(lista, ";");
     }
+    t_generico* resp_ins = crear_generico(0, 0, lista);
+    enviar_generico(client_fd, OP_GET_INSTRUCTIONS, resp_ins);
+    destroy_generico(resp_ins);
+    }
+    
+    ///// AGREGADO NUEVO /////
+    else if (op == OP_GET_FREE_SPACE) {
+    // Mock: devolvemos un valor fijo de espacio libre, por ejemplo 4096
+     t_generico* resp_free = crear_generico(0, 0, "4096");
+    enviar_generico(client_fd, OP_GET_FREE_SPACE, resp_free);
+    destroy_generico(resp_free);
+    }
+           
     // Ignorar otras ops…
 
     destroy_generico(req);
     close(client_fd);
-}
+    }
 
     //pthread_join(hilo, NULL);
     log_destroy(logger);

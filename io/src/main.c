@@ -12,8 +12,10 @@
 #define OP_IO_COMPLETE  21
 
 int main(int argc, char* argv[]) {
+
     t_log* logger;
     saludar("io");
+
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
     string_append(&path, "/io.config");
@@ -44,8 +46,8 @@ int main(int argc, char* argv[]) {
         // 1) recibo un genérico desde Kernel
         t_generico* gen = recibir_generico(conexionKernel, &codop);
 
-        if (codop == OP_IO_REQUEST) {  //OP_IO_REQUEST DEBE SER CONFIGURADO EN EL KERNEL
-            int pid    = gen->data1;   //
+        if (codop == OP_IO_REQUEST) {
+            int pid    = gen->data1;   
             int rafaga = gen->data2;
 
             log_info(logger, "PID %d: inicio I/O %d ms", pid, rafaga);
