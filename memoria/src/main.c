@@ -1,10 +1,11 @@
-#include <utils/hello.h>
-#include "../../utils/src/utils/funcionesComunes.h"
+#include "../src/utils/hello.h"
+#include <utils/funcionesComunes.h>
 #include <utils/tads.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <commons/string.h>
 #include <pthread.h>
+#include "memoria_structs.h"
 
 // Códigos de operación según consigna
 #define OP_NEW_PCB          5  //INIT_PROC
@@ -56,11 +57,6 @@ t_list* crear_lista_instrucciones(char* path) {
     fclose(archivo);
     return instrucciones;
 }
-
-typedef struct {
-    int pid;
-    t_list* instrucciones;
-} t_proceso_memoria;
 
 void* manejarCPU(void* arg) {
     int conexionCPU = *(int*)arg;
