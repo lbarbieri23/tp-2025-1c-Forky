@@ -7,7 +7,7 @@
 #include <pthread.h>
 
 // Códigos de operación según consigna
-#define OP_NEW_PCB          5  //INIT_PROC
+#define INIT_PROC 5
 #define OP_GET_INSTRUCTIONS 11
 #define OP_GET_FREE_SPACE   12
 
@@ -144,10 +144,10 @@ int main(int argc, char* argv[]) {
         continue;
     }
 
-    if (op == OP_NEW_PCB) {
+    if (op == INIT_PROC) {
         // INIT_PROC: devolvemos OK
         t_generico* ok = crear_generico(0, 0, "OK");
-        enviar_generico(client_fd, OP_NEW_PCB, ok);
+        enviar_generico(client_fd, INIT_PROC, ok);
         destroy_generico(ok);
     }
     else if (op == OP_GET_INSTRUCTIONS) {
