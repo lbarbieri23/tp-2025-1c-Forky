@@ -16,7 +16,7 @@
 // Códigos de operación según consigna
 #define INIT_PROC           5
 #define OP_GET_INSTRUCTIONS 11
-#define OP_DISPATCH         12
+#define OP_DISPATCH         13
 #define OP_IO_REQUEST       20
 #define OP_IO_COMPLETE      21
 #define OP_GET_FREE_SPACE   12
@@ -49,13 +49,16 @@ bool pcb_tiene_pid(void* elemento) {
     return pcb->pid == pid_buscado;
 }
 
+// Leer tiempo de suspensión desde config (si existe)
+        int TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); 
+
 // Función para suspender procesos bloqueados demasiado tiempo
 t_list* mover_a_susp_blocked(t_list* cola_block, t_list* cola_susp_blocked, t_list* lista_bloqueos, t_log* logger) {
     extern int fd_mem; // Usar el fd_mem global (debe estar declarado arriba de main)
     time_t ahora = time(NULL);
     for (int i = 0; i < list_size(lista_bloqueos); i++) {
         t_bloqueo* b = list_get(lista_bloqueos, i);
-        if (difftime(ahora, b->tiempo_bloqueo) * 1000 >= TIEMPO_SUSPENSION_MS) {
+        if (difftime(ahora, b->tiempo_bloqueo) * 1000 >= TIEMPO_SUSPENSION) {
             // Mover PCB de BLOCKED a SUSP_BLOCKED
             t_pcb* pcb = b->pcb;
             list_remove_by_condition(cola_block, (void*)pcb_tiene_pid);
@@ -84,10 +87,7 @@ int main(int argc, char* argv[]) {
     string_append(&cwd, "/");
     string_append(&cwd, KERNEL_CONFIG_PATH);
     t_config* config = config_create(cwd);
-    free(cwd);
-
-    // Leer tiempo de suspensión desde config (si existe)
-        TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION");   
+    free(cwd);  
 
     // Leer algoritmos de planificador
     char* algoritmo_corto   = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
@@ -117,7 +117,7 @@ int main(int argc, char* argv[]) {
     // Cliente a Memoria
     int puerto_mem = config_get_int_value(config, "PUERTODEMEMORIA");
     char* puerto_mem_str = string_itoa(puerto_mem);
-    log_info(logger, "Abriendo conexión a Memoria en puerto %d", puerto_mem_str);
+    log_info(logger, "Abriendo conexión a Memoria en puerto %s", puerto_mem_str);
     int fd_mem = conectarAServidor(puerto_mem_str);
     if (fd_mem < 0) {
         log_error(logger, "No se pudo conectar a Memoria en puerto %d", puerto_mem); //log_error de conexión a Memoria
@@ -318,7 +318,7 @@ int main(int argc, char* argv[]) {
         close(sock_cpu);
         }
 
-        // 5c. Administración de I/O y fin de quantum
+        // 5c. Administración de I/O
         int sock_io = aceptarCliente(server_io);
         if (sock_io < 0) {
             log_error(logger, "Fallo al aceptar conexión de I/O");
