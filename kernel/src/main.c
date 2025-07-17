@@ -14,7 +14,7 @@
 #include <time.h>
 
 // Códigos de operación según consigna
-#define OP_NEW_PCB          10
+#define INIT_PROC           5
 #define OP_GET_INSTRUCTIONS 11
 #define OP_DISPATCH         12
 #define OP_IO_REQUEST       20
@@ -243,7 +243,7 @@ int main(int argc, char* argv[]) {
             close(sock_cpu);
             continue;
         }
-        if (cpu_op == OP_NEW_PCB) {
+        if (cpu_op == INIT_PROC) {
             // Inyección de nuevo proceso
             t_pcb* new_pcb = malloc(sizeof(t_pcb));
             if (!new_pcb) {
