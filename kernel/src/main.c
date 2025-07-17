@@ -33,6 +33,40 @@ t_list* cola_block;
 t_list* cola_susp_blocked;
 t_list* cola_susp_ready;
 
+
+//Nueva Funcion para administrar varios CPU
+int id_cpu;
+int aceptarClienteConHandshake(int fd_escucha, int* id_cpu) {
+    //accept
+    int fd_conexion = accept(fd_escucha, NULL, NULL);
+    //printf("Conexión establecida en puerto %s\n", puerto);
+
+    //Handshake
+    size_t bytes;
+    int32_t handshake;
+    int32_t resultOk = 0;
+    int32_t resultError = -1;
+
+    bytes = recv(fd_conexion, &handshake, sizeof(int32_t), MSG_WAITALL);
+    if (bytes == -1) {
+        printf("Error al enviar el handshake\n");
+        close(fd_conexion);
+        return -1;  //Terminar
+    }
+    if (handshake >= 1 && handshake <= 32) // Imagino que no vamos a usar más de 32 CPUs
+    {
+        bytes = send(fd_conexion, &resultOk, sizeof(int32_t), 0);
+        printf("Conexión exitosa con handshake %d\n", handshake);
+        *id_cpu = handshake;
+    } else {
+        bytes = send(fd_conexion, &resultError, sizeof(int32_t), 0);
+        printf("Conexión fallida u.u\n");
+    }
+
+    return fd_conexion;
+}
+
+
 // Estructura auxiliar para manejar tiempo de bloqueo
 typedef struct {
     t_pcb* pcb;
@@ -231,7 +265,7 @@ int main(int argc, char* argv[]) {
 
         // 5b. Planificación de corto plazo y manejo de llegada de nuevos PCBs
         // Se acepta conexión en dispatch (CPU o inyección de PCB)
-        int sock_cpu = aceptarCliente(server_cpu);
+        int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
         if (sock_cpu < 0) {
             log_error(logger, "Fallo al aceptar conexión de CPU"); //log_error de aceptar conexión
             continue;
