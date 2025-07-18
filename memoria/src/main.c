@@ -5,181 +5,834 @@
 #include <commons/config.h>
 #include <commons/string.h>
 #include <pthread.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <unistd.h>
+#include <string.h>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <stdbool.h>
 
 // Códigos de operación según consigna
-#define OP_NEW_PCB          5  //INIT_PROC
+#define OP_NEW_PCB          5
 #define OP_GET_INSTRUCTIONS 11
 #define OP_GET_FREE_SPACE   12
+#define OP_SUSPENDER_PROCESO 20
+#define OP_DESUSPENDER_PROCESO 21
+#define OP_FINALIZAR_PROCESO 22
+#define OP_MEMORY_DUMP 23
+#define OP_READ 24
+#define OP_WRITE 25
 
-t_list* lista_procesos_memoria;
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+t_list* lista_procesos_memoria;
+t_list* tabla_swap;
+void* memoria_usuario;
+int tamanio_pagina;
+int cantidad_marcos;
 
-t_list* crear_lista_instrucciones(char* path) {
-    FILE* archivo = fopen(path, "r");
-    if (archivo == NULL) {
-        printf("Proceso Inválido\n");
-        return NULL;
-    }
-    t_list* instrucciones = list_create();
-    char linea[20];
-    char palabra1[30], palabra2[30], palabra3[30];
+// Variables globales para TLB, Cache y configuración
+t_list* tlb;
+t_list* cache;
+t_config* config_global;
+int entradas_tlb;
+int entradas_cache;
+char* algoritmo_tlb;
+char* algoritmo_cache;
+int retardo_memoria;
+int retardo_swap;
+int* tabla_marcos; // Array que indica si un marco está ocupado (PID) o libre (-1)
 
-    while (fgets(linea, sizeof(linea), archivo)) {
-        t_instruccion* instruccion = malloc(sizeof(t_instruccion));
-        sscanf(linea, "%s %u %u", palabra1, &instruccion->parametro1, &instruccion->parametro2);
-        if (strcmp(palabra1, "NOOP") == 0) {
-            instruccion->operacion = NOOP;
-        } else if (strcmp(palabra1, "WRITE") == 0) {
-            instruccion->operacion = WRITE;
-        } else if (strcmp(palabra1, "READ") == 0) {
-            instruccion->operacion = READ;
-        } else if (strcmp(palabra1, "GOTO") == 0) {
-            instruccion->operacion = GOTO;
-        } else if (strcmp(palabra1, "IO") == 0) {
-            instruccion->operacion = IO;
-        } else if (strcmp(palabra1, "INIT_PROC") == 0) {
-            instruccion->operacion = INIT_PROC;
-        } else if (strcmp(palabra1, "DUMP_MEMORY") == 0) {
-            instruccion->operacion = DUMP_MEMORY;
-        } else if (strcmp(palabra1, "EXIT") == 0) {
-            instruccion->operacion = EXIT;
-            instruccion->parametro1 = 0;
-            instruccion->parametro2 = 0;
-        } else {
-            printf("Operación desconocida: %s\n", palabra1);
-            free(instruccion);
+// Estructuras para TLB
+typedef struct {
+    int pid;
+    int pagina_logica;
+    int marco_fisico;
+    int timestamp; // Para LRU
+    int indice_fifo; // Para FIFO
+} t_entrada_tlb;
+
+// Estructuras para Cache
+typedef struct {
+    int marco;
+    void* datos;
+    bool bit_referencia; // Para CLOCK-M
+    int timestamp; // Para FIFO
+    bool valido;
+} t_entrada_cache;
+
+// Estructura de tabla de páginas por proceso
+typedef struct {
+    int pagina_logica;
+    int marco_fisico;
+    bool presente; // true si está en memoria, false si está en swap
+    bool modificado;
+} t_entrada_pagina;
+
+// Métricas
+typedef struct {
+    int accesos_swap;
+    int lecturas_memoria;
+    int escrituras_memoria;
+    int procesos_suspendidos;
+    int procesos_desuspendidos;
+} t_metricas;
+
+t_metricas metricas = {0, 0, 0, 0, 0};
+
+// ======================== FUNCIONES DE TLB ========================
+
+void inicializar_tlb() {
+    tlb = list_create();
+}
+
+t_entrada_tlb* buscar_en_tlb(int pid, int pagina_logica) {
+    for (int i = 0; i < list_size(tlb); i++) {
+        t_entrada_tlb* entrada = list_get(tlb, i);
+        if (entrada->pid == pid && entrada->pagina_logica == pagina_logica) {
+            // Actualizar timestamp para LRU
+            entrada->timestamp = time(NULL);
+            return entrada;
         }
-        printf("Operación: %s, Parametro1: %d, Parametro2: %d\n", palabra1, instruccion->parametro1, instruccion->parametro2);
-        list_add(instrucciones, instruccion);
+    }
+    return NULL; // TLB Miss
+}
+
+void agregar_a_tlb(int pid, int pagina_logica, int marco_fisico) {
+    // Si TLB está lleno, aplicar algoritmo de reemplazo
+    if (list_size(tlb) >= entradas_tlb) {
+        if (strcmp(algoritmo_tlb, "FIFO") == 0) {
+            // Encontrar el más antiguo (menor indice_fifo)
+            int indice_victima = 0;
+            int menor_fifo = ((t_entrada_tlb*)list_get(tlb, 0))->indice_fifo;
+            for (int i = 1; i < list_size(tlb); i++) {
+                t_entrada_tlb* entrada = list_get(tlb, i);
+                if (entrada->indice_fifo < menor_fifo) {
+                    menor_fifo = entrada->indice_fifo;
+                    indice_victima = i;
+                }
+            }
+            t_entrada_tlb* victima = list_remove(tlb, indice_victima);
+            free(victima);
+        } else if (strcmp(algoritmo_tlb, "LRU") == 0) {
+            // Encontrar el menos recientemente usado
+            int indice_victima = 0;
+            int menor_timestamp = ((t_entrada_tlb*)list_get(tlb, 0))->timestamp;
+            for (int i = 1; i < list_size(tlb); i++) {
+                t_entrada_tlb* entrada = list_get(tlb, i);
+                if (entrada->timestamp < menor_timestamp) {
+                    menor_timestamp = entrada->timestamp;
+                    indice_victima = i;
+                }
+            }
+            t_entrada_tlb* victima = list_remove(tlb, indice_victima);
+            free(victima);
+        }
     }
     
-    fclose(archivo);
-    return instrucciones;
+    // Agregar nueva entrada
+    t_entrada_tlb* nueva = malloc(sizeof(t_entrada_tlb));
+    nueva->pid = pid;
+    nueva->pagina_logica = pagina_logica;
+    nueva->marco_fisico = marco_fisico;
+    nueva->timestamp = time(NULL);
+    nueva->indice_fifo = list_size(tlb); // Para FIFO
+    list_add(tlb, nueva);
 }
+
+// ======================== FUNCIONES DE CACHE ========================
+
+void inicializar_cache() {
+    cache = list_create();
+}
+
+t_entrada_cache* buscar_en_cache(int marco) {
+    for (int i = 0; i < list_size(cache); i++) {
+        t_entrada_cache* entrada = list_get(cache, i);
+        if (entrada->marco == marco && entrada->valido) {
+            entrada->bit_referencia = true; // Para CLOCK-M
+            return entrada;
+        }
+    }
+    return NULL; // Cache Miss
+}
+
+void agregar_a_cache(int marco, void* datos) {
+    // Si cache está lleno, aplicar algoritmo de reemplazo
+    if (list_size(cache) >= entradas_cache) {
+        if (strcmp(algoritmo_cache, "FIFO") == 0) {
+            // Reemplazar el más antiguo
+            t_entrada_cache* victima = list_remove(cache, 0);
+            if (victima->datos) free(victima->datos);
+            free(victima);
+        } else if (strcmp(algoritmo_cache, "CLOCK_M") == 0) {
+            // Algoritmo Clock modificado
+            static int puntero_clock = 0;
+            while (true) {
+                t_entrada_cache* entrada = list_get(cache, puntero_clock);
+                if (!entrada->bit_referencia) {
+                    // Reemplazar esta entrada
+                    if (entrada->datos) free(entrada->datos);
+                    list_remove(cache, puntero_clock);
+                    free(entrada);
+                    break;
+                } else {
+                    entrada->bit_referencia = false;
+                    puntero_clock = (puntero_clock + 1) % list_size(cache);
+                }
+            }
+        }
+    }
+    
+    // Agregar nueva entrada
+    t_entrada_cache* nueva = malloc(sizeof(t_entrada_cache));
+    nueva->marco = marco;
+    nueva->datos = malloc(tamanio_pagina);
+    memcpy(nueva->datos, datos, tamanio_pagina);
+    nueva->bit_referencia = false;
+    nueva->timestamp = time(NULL);
+    nueva->valido = true;
+    list_add(cache, nueva);
+}
+
+// ======================== FUNCIONES DE GESTIÓN DE MEMORIA ========================
 
 typedef struct {
     int pid;
     t_list* instrucciones;
+    t_list* tabla_paginas; // Lista de t_entrada_pagina
+    int cantidad_paginas;
+    bool esta_suspendido;
 } t_proceso_memoria;
+
+typedef struct {
+    int pid;
+    int pagina_logica;
+    int offset_archivo;
+} t_swap_entry;
+
+// ======================== FUNCIONES DE GESTIÓN DE MEMORIA ========================
+
+int asignar_marco_libre() {
+    for (int i = 0; i < cantidad_marcos; i++) {
+        if (tabla_marcos[i] == -1) {
+            return i;
+        }
+    }
+    return -1; // No hay marcos libres
+}
+
+int traducir_direccion(int pid, int direccion_logica) {
+    int pagina_logica = direccion_logica / tamanio_pagina;
+    int offset = direccion_logica % tamanio_pagina;
+    
+    // 1. Buscar en TLB primero
+    t_entrada_tlb* entrada_tlb = buscar_en_tlb(pid, pagina_logica);
+    if (entrada_tlb) {
+        printf("🎯 TLB HIT: PID %d, Página %d -> Marco %d\n", pid, pagina_logica, entrada_tlb->marco_fisico);
+        return entrada_tlb->marco_fisico * tamanio_pagina + offset;
+    }
+    
+    printf("❌ TLB MISS: PID %d, Página %d\n", pid, pagina_logica);
+    
+    // 2. Buscar en tabla de páginas del proceso
+    t_proceso_memoria* proceso = NULL;
+    for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+        t_proceso_memoria* p = list_get(lista_procesos_memoria, i);
+        if (p->pid == pid) {
+            proceso = p;
+            break;
+        }
+    }
+    
+    if (!proceso) return -1;
+    
+    // 3. Buscar la página en la tabla de páginas
+    t_entrada_pagina* entrada_pagina = NULL;
+    for (int i = 0; i < list_size(proceso->tabla_paginas); i++) {
+        t_entrada_pagina* ep = list_get(proceso->tabla_paginas, i);
+        if (ep->pagina_logica == pagina_logica) {
+            entrada_pagina = ep;
+            break;
+        }
+    }
+    
+    if (!entrada_pagina) return -1;
+    
+    // 4. Si la página no está presente, cargar desde swap
+    if (!entrada_pagina->presente) {
+        printf("📥 Page Fault: Cargando página %d de PID %d desde SWAP\n", pagina_logica, pid);
+        
+        // Asignar un marco libre
+        int marco = asignar_marco_libre();
+        if (marco == -1) {
+            // Implementar algoritmo de reemplazo de marcos (aquí simplificado)
+            marco = 0; // Por simplicidad, usar el primer marco
+        }
+        
+        // Cargar desde swap
+        void* destino = memoria_usuario + (marco * tamanio_pagina);
+        leer_de_swap(pid, pagina_logica, destino, config_global);
+        
+        entrada_pagina->marco_fisico = marco;
+        entrada_pagina->presente = true;
+        tabla_marcos[marco] = pid;
+        
+        usleep(retardo_swap); // Simular retardo de swap
+    }
+    
+    // 5. Agregar a TLB
+    agregar_a_tlb(pid, pagina_logica, entrada_pagina->marco_fisico);
+    
+    return entrada_pagina->marco_fisico * tamanio_pagina + offset;
+}
+
+int leer_memoria_mejorado(int pid, int direccion_logica) {
+    // 1. Traducir dirección lógica a física
+    int direccion_fisica = traducir_direccion(pid, direccion_logica);
+    if (direccion_fisica == -1) return -1;
+    
+    int marco = direccion_fisica / tamanio_pagina;
+    
+    // 2. Buscar en cache
+    t_entrada_cache* cache_entry = buscar_en_cache(marco);
+    if (cache_entry) {
+        printf("🚀 Cache HIT: Marco %d\n", marco);
+        int offset = direccion_fisica % tamanio_pagina;
+        int* datos = (int*)cache_entry->datos;
+        return datos[offset / sizeof(int)];
+    }
+    
+    printf("💾 Cache MISS: Marco %d - Acceso a memoria principal\n", marco);
+    
+    // 3. Leer de memoria principal
+    usleep(retardo_memoria); // Simular retardo de memoria
+    
+    void* datos_marco = memoria_usuario + (marco * tamanio_pagina);
+    agregar_a_cache(marco, datos_marco);
+    
+    int offset = direccion_fisica % tamanio_pagina;
+    int* mem = (int*)datos_marco;
+    metricas.lecturas_memoria++;
+    
+    return mem[offset / sizeof(int)];
+}
+
+void escribir_memoria_mejorado(int pid, int direccion_logica, int valor) {
+    // 1. Traducir dirección lógica a física
+    int direccion_fisica = traducir_direccion(pid, direccion_logica);
+    if (direccion_fisica == -1) return;
+    
+    int marco = direccion_fisica / tamanio_pagina;
+    
+    // 2. Invalidar cache para este marco (write-through simplificado)
+    for (int i = 0; i < list_size(cache); i++) {
+        t_entrada_cache* entrada = list_get(cache, i);
+        if (entrada->marco == marco) {
+            entrada->valido = false;
+            break;
+        }
+    }
+    
+    // 3. Escribir en memoria principal
+    usleep(retardo_memoria); // Simular retardo de memoria
+    
+    int offset = direccion_fisica % tamanio_pagina;
+    int* mem = (int*)(memoria_usuario + (marco * tamanio_pagina));
+    mem[offset / sizeof(int)] = valor;
+    metricas.escrituras_memoria++;
+    
+    printf("✍️ Escritura: PID %d, Dir. Lógica %d -> Dir. Física %d, Valor %d\n", 
+           pid, direccion_logica, direccion_fisica, valor);
+}
+
+t_list* crear_lista_instrucciones(char* path) {
+    FILE* archivo = fopen(path, "r");
+    if (!archivo) return NULL;
+    t_list* instrucciones = list_create();
+    char linea[100], palabra1[30];
+    while (fgets(linea, sizeof(linea), archivo)) {
+        t_instruccion* inst = malloc(sizeof(t_instruccion));
+        sscanf(linea, "%s %u %u", palabra1, &inst->parametro1, &inst->parametro2);
+        if (strcmp(palabra1, "NOOP") == 0) inst->operacion = NOOP;
+        else if (strcmp(palabra1, "WRITE") == 0) inst->operacion = WRITE;
+        else if (strcmp(palabra1, "READ") == 0) inst->operacion = READ;
+        else if (strcmp(palabra1, "GOTO") == 0) inst->operacion = GOTO;
+        else if (strcmp(palabra1, "IO") == 0) inst->operacion = IO;
+        else if (strcmp(palabra1, "INIT_PROC") == 0) inst->operacion = INIT_PROC;
+        else if (strcmp(palabra1, "DUMP_MEMORY") == 0) inst->operacion = DUMP_MEMORY;
+        else if (strcmp(palabra1, "EXIT") == 0) inst->operacion = EXIT;
+        else { free(inst); continue; }
+        list_add(instrucciones, inst);
+    }
+    fclose(archivo);
+    return instrucciones;
+}
 
 void* manejarCPU(void* arg) {
     int conexionCPU = *(int*)arg;
     uint8_t codop;
-    while (codop!=-1)
-    {
-        t_pedido_instruccion* recibido = recibir_pedido_instruccion(conexionCPU, &codop);
 
-        for (int i = 0; i < list_size(lista_procesos_memoria); i++)
-        {
+    while (codop != -1) {
+        t_pedido_instruccion* recibido = recibir_pedido_instruccion(conexionCPU, &codop);
+        if (!recibido) break;
+
+        pthread_mutex_lock(&mutex);
+        for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
             t_proceso_memoria* proceso_memoria = list_get(lista_procesos_memoria, i);
-            if (proceso_memoria->pid == recibido->pid)
-            {
-                if (recibido->pc > list_size(proceso_memoria->instrucciones))
-                {
+            if (proceso_memoria->pid == recibido->pid) {
+                if (recibido->pc >= list_size(proceso_memoria->instrucciones)) {
                     printf("PC fuera de rango\n");
-                    free(recibido);
                     break;
-                }else{
+                } else {
                     t_instruccion* instruccion = list_get(proceso_memoria->instrucciones, recibido->pc);
-                    
                     enviar_instruccion(conexionCPU, 0, instruccion);
-                    free(recibido);
                 }
+                break;
             }
-            
         }
+        pthread_mutex_unlock(&mutex);
+        free(recibido);
     }
+
+    close(conexionCPU);
     return NULL;
 }
 
 void* aceptarCPUs(void* fd_escucha) {
-    for (int i = 0; i != 3; i++)
-    {
+    for (int i = 0; i < 3; i++) {
         int conexionCPU = aceptarCliente(*(int*)fd_escucha);
         printf("Conexión establecida con CPU: %d\n", conexionCPU);
         pthread_t hilo;
-        pthread_create(&hilo, NULL, manejarCPU, &conexionCPU);
+        int* fd = malloc(sizeof(int));
+        *fd = conexionCPU;
+        pthread_create(&hilo, NULL, manejarCPU, fd);
+        pthread_detach(hilo);
     }
     return NULL;
 }
 
+void inicializar_swap(t_config* config) {
+    char* path = config_get_string_value(config, "PATH_SWAP");
+    int tam = config_get_int_value(config, "TAMANIO_SWAP");
+    char dir[256]; strcpy(dir, path);
+    char* last = strrchr(dir, '/'); if (last) { *last = 0; char cmd[300]; snprintf(cmd, 300, "mkdir -p %s", dir); system(cmd); }
+    int fd = open(path, O_CREAT | O_RDWR, 0666);
+    if (fd < 0 || ftruncate(fd, tam) != 0) { perror("swapfile.bin"); exit(1); }
+    close(fd);
+    printf("✅ Swap inicializado: %s (%d bytes)\n", path, tam);
+}
+
+void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
+    char* path = config_get_string_value(cfg, "PATH_SWAP");
+    int offset = list_size(tabla_swap) * tamanio_pagina;
+    FILE* f = fopen(path, "r+b"); fseek(f, offset, SEEK_SET);
+    fwrite(contenido, tamanio_pagina, 1, f); fclose(f);
+    t_swap_entry* e = malloc(sizeof(t_swap_entry));
+    e->pid = pid; e->pagina_logica = pag; e->offset_archivo = offset;
+    list_add(tabla_swap, e);
+    metricas.accesos_swap++;
+    printf("📤 Página %d de PID %d guardada en SWAP (offset %d)\n", pag, pid, offset);
+}
+
+void leer_de_swap(int pid, int pag, void* destino, t_config* cfg) {
+    char* path = config_get_string_value(cfg, "PATH_SWAP");
+    int offset = -1;
+    for (int i = 0; i < list_size(tabla_swap); i++) {
+        t_swap_entry* e = list_get(tabla_swap, i);
+        if (e->pid == pid && e->pagina_logica == pag) offset = e->offset_archivo;
+    }
+    if (offset == -1) return;
+    FILE* f = fopen(path, "rb");
+    fseek(f, offset, SEEK_SET);
+    fread(destino, tamanio_pagina, 1, f);
+    fclose(f);
+    metricas.accesos_swap++;
+    printf("📥 Página %d de PID %d leída desde SWAP (offset %d)\n", pag, pid, offset);
+}
+
+void suspender_proceso(int pid, t_config* config) {
+    pthread_mutex_lock(&mutex);
+    for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+        t_proceso_memoria* p = list_get(lista_procesos_memoria, i);
+        if (p->pid == pid && !p->esta_suspendido) {
+            for (int j = 0; j < p->cantidad_paginas; j++) {
+                void* origen = memoria_usuario + (j * tamanio_pagina);
+                escribir_en_swap(pid, j, origen, config);
+            }
+            p->esta_suspendido = true;
+            metricas.procesos_suspendidos++;
+            printf("🔒 Proceso %d suspendido\n", pid);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex);
+}
+
+void desuspender_proceso(int pid, t_config* config) {
+    pthread_mutex_lock(&mutex);
+    for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+        t_proceso_memoria* p = list_get(lista_procesos_memoria, i);
+        if (p->pid == pid && p->esta_suspendido) {
+            // Restaurar páginas desde swap a memoria
+            for (int j = 0; j < p->cantidad_paginas; j++) {
+                void* destino = memoria_usuario + (j * tamanio_pagina);
+                leer_de_swap(pid, j, destino, config);
+            }
+            p->esta_suspendido = false;
+            metricas.procesos_desuspendidos++;
+            printf("🔓 Proceso %d desuspendido\n", pid);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex);
+}
+
+void finalizar_proceso(int pid) {
+    pthread_mutex_lock(&mutex);
+    for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+        t_proceso_memoria* proc = list_get(lista_procesos_memoria, i);
+        if (proc->pid == pid) {
+            // Liberar marcos ocupados por el proceso
+            for (int j = 0; j < list_size(proc->tabla_paginas); j++) {
+                t_entrada_pagina* entrada = list_get(proc->tabla_paginas, j);
+                if (entrada->presente && entrada->marco_fisico != -1) {
+                    tabla_marcos[entrada->marco_fisico] = -1; // Marcar como libre
+                }
+            }
+            
+            // Limpiar entradas de TLB del proceso
+            for (int j = list_size(tlb) - 1; j >= 0; j--) {
+                t_entrada_tlb* entrada_tlb = list_get(tlb, j);
+                if (entrada_tlb->pid == pid) {
+                    list_remove_and_destroy_element(tlb, j, free);
+                }
+            }
+            
+            // Liberar páginas en swap
+            for (int j = list_size(tabla_swap) - 1; j >= 0; j--) {
+                t_swap_entry* e = list_get(tabla_swap, j);
+                if (e->pid == pid) {
+                    list_remove_and_destroy_element(tabla_swap, j, free);
+                }
+            }
+            
+            list_destroy_and_destroy_elements(proc->instrucciones, free);
+            list_destroy_and_destroy_elements(proc->tabla_paginas, free);
+            list_remove(lista_procesos_memoria, i);
+            free(proc);
+            printf("☠️ Proceso %d finalizado y liberado\n", pid);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex);
+}
+
+void generar_memory_dump(int pid, t_config* config) {
+    system("mkdir -p dump");
+    time_t now = time(NULL);
+    char filename[100];
+    snprintf(filename, sizeof(filename), "dump/%d-%ld.dmp", pid, now);
+    
+    FILE* dump = fopen(filename, "w");
+    if (dump != NULL) {
+        fprintf(dump, "=== MEMORY DUMP PID %d ===\n", pid);
+        fprintf(dump, "Timestamp: %ld\n", now);
+        fprintf(dump, "Tamaño página: %d bytes\n", tamanio_pagina);
+        
+        pthread_mutex_lock(&mutex);
+        for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+            t_proceso_memoria* p = list_get(lista_procesos_memoria, i);
+            if (p->pid == pid) {
+                fprintf(dump, "Estado: %s\n", p->esta_suspendido ? "SUSPENDIDO" : "ACTIVO");
+                fprintf(dump, "Páginas: %d\n", p->cantidad_paginas);
+                fprintf(dump, "Instrucciones: %d\n", list_size(p->instrucciones));
+                
+                if (!p->esta_suspendido) {
+                    fprintf(dump, "\n--- TABLA DE PÁGINAS ---\n");
+                    for (int j = 0; j < list_size(p->tabla_paginas); j++) {
+                        t_entrada_pagina* entrada = list_get(p->tabla_paginas, j);
+                        fprintf(dump, "Página lógica %d -> Marco físico %d (Presente: %s)\n", 
+                               entrada->pagina_logica, entrada->marco_fisico, 
+                               entrada->presente ? "Sí" : "No");
+                    }
+                } else {
+                    fprintf(dump, "\n--- PÁGINAS EN SWAP ---\n");
+                    for (int j = 0; j < list_size(tabla_swap); j++) {
+                        t_swap_entry* e = list_get(tabla_swap, j);
+                        if (e->pid == pid) {
+                            fprintf(dump, "Página %d: offset %d\n", e->pagina_logica, e->offset_archivo);
+                        }
+                    }
+                }
+                
+                // Información de TLB
+                fprintf(dump, "\n--- TLB ENTRIES ---\n");
+                for (int j = 0; j < list_size(tlb); j++) {
+                    t_entrada_tlb* entrada_tlb = list_get(tlb, j);
+                    if (entrada_tlb->pid == pid) {
+                        fprintf(dump, "PID %d, Página %d -> Marco %d\n", 
+                               entrada_tlb->pid, entrada_tlb->pagina_logica, entrada_tlb->marco_fisico);
+                    }
+                }
+                
+                // Información de Cache
+                fprintf(dump, "\n--- CACHE ENTRIES ---\n");
+                for (int j = 0; j < list_size(cache); j++) {
+                    t_entrada_cache* entrada_cache = list_get(cache, j);
+                    if (entrada_cache->valido) {
+                        fprintf(dump, "Marco %d en caché (Válido: %s)\n", 
+                               entrada_cache->marco, entrada_cache->valido ? "Sí" : "No");
+                    }
+                }
+                break;
+            }
+        }
+        pthread_mutex_unlock(&mutex);
+        
+        fprintf(dump, "\n--- MÉTRICAS ---\n");
+        fprintf(dump, "Accesos a swap: %d\n", metricas.accesos_swap);
+        fprintf(dump, "Lecturas memoria: %d\n", metricas.lecturas_memoria);
+        fprintf(dump, "Escrituras memoria: %d\n", metricas.escrituras_memoria);
+        
+        fclose(dump);
+        printf("📝 Dump generado: %s\n", filename);
+    }
+}
+
+int leer_memoria(int direccion_fisica) {
+    if (direccion_fisica >= 0 && direccion_fisica < (cantidad_marcos * tamanio_pagina)) {
+        int* mem = (int*)memoria_usuario;
+        metricas.lecturas_memoria++;
+        return mem[direccion_fisica / sizeof(int)];
+    }
+    return -1; // Error
+}
+
+void escribir_memoria(int direccion_fisica, int valor) {
+    if (direccion_fisica >= 0 && direccion_fisica < (cantidad_marcos * tamanio_pagina)) {
+        int* mem = (int*)memoria_usuario;
+        mem[direccion_fisica / sizeof(int)] = valor;
+        metricas.escrituras_memoria++;
+    }
+}
+
 int main(int argc, char* argv[]) {
     saludar("memoria");
+    lista_procesos_memoria = list_create();
+    tabla_swap = list_create();
 
-    t_config* config;           //Iniciar Configuración
-    char* path= getcwd(NULL, 0);    
+    t_config* config;
+    char* path = getcwd(NULL, 0);
     string_append(&path, "/memoria.config");
-	config = config_create(path);
-    free(path);                 
+    config = config_create(path);
+    config_global = config; // Asignar config global
     
+    tamanio_pagina = config_get_int_value(config, "TAMANIO_PAGINA");
+    cantidad_marcos = config_get_int_value(config, "CANTIDAD_MARCOS");
+    memoria_usuario = malloc(tamanio_pagina * cantidad_marcos);
+    
+    // Inicializar nuevas estructuras
+    entradas_tlb = config_get_int_value(config, "ENTRADAS_TLB");
+    entradas_cache = config_get_int_value(config, "ENTRADAS_CACHE");
+    algoritmo_tlb = config_get_string_value(config, "ALGORITMO_TLB");
+    algoritmo_cache = config_get_string_value(config, "ALGORITMO_CACHE");
+    retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
+    retardo_swap = config_get_int_value(config, "RETARDO_SWAP");
+    
+    // Inicializar tabla de marcos (todos libres inicialmente)
+    tabla_marcos = malloc(cantidad_marcos * sizeof(int));
+    for (int i = 0; i < cantidad_marcos; i++) {
+        tabla_marcos[i] = -1; // -1 significa marco libre
+    }
+    
+    inicializar_tlb();
+    inicializar_cache();
+    inicializar_swap(config);
+    free(path);
+
     t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
 
-    char* puerto2 = malloc(4);     //Iniciar server para CPU
-    puerto2 = config_get_string_value(config, "PUERTO2");
-    printf("Abriendo puerto %s\n", puerto2);
+    // CPU
+    char* puerto2 = config_get_string_value(config, "PUERTO2");
+    printf("Abriendo puerto CPU: %s\n", puerto2);
     int conexionCPU = crearServidor(puerto2);
-    free(puerto2);
-    pthread_t hilo;
-    pthread_create(&hilo, NULL, aceptarCPUs, &conexionCPU);
-    
-    char* puerto1 = malloc(4);     //Iniciar conexión-server con Kernel
-    puerto1 = config_get_string_value(config, "PUERTO1");
-    printf("Abriendo puerto %s\n", puerto1);
+    pthread_t hiloCPU;
+    pthread_create(&hiloCPU, NULL, aceptarCPUs, &conexionCPU);
+
+    // KERNEL
+    char* puerto1 = config_get_string_value(config, "PUERTO1");
+    printf("Abriendo puerto Kernel: %s\n", puerto1);
     int conexionKernel = crearServidor(puerto1);
-    log_info(logger, "## Kernel Conectado - FD del socket: %d", conexionKernel);
     conexionKernel = aceptarCliente(conexionKernel);
-    
-    free(puerto1);
-
-    //Conexiones hechas-------------------------------------------------
-    printf("\n\n\n\n\n\n\n\n\n\n\n");
-
+    log_info(logger, "## Kernel Conectado - FD: %d", conexionKernel);
 
     while (1) {
-    int client_fd = aceptarCliente(conexionKernel);
-    uint8_t op;
-    t_generico* req = recibir_generico(client_fd, &op);
-    if (!req) {
+        int client_fd = aceptarCliente(conexionKernel);
+        uint8_t op;
+        recv(client_fd, &op, sizeof(uint8_t), 0);
+
+        // --- INICIAR PROCESO: el Kernel envía PID y ruta del archivo de pseudocódigo ---
+        if (op == OP_NEW_PCB) {
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+
+            uint32_t path_len;
+            recv(client_fd, &path_len, sizeof(uint32_t), 0);
+            char* path = malloc(path_len);
+            recv(client_fd, path, path_len, 0);
+
+            t_list* instrucciones = crear_lista_instrucciones(path);
+            free(path);
+
+            pthread_mutex_lock(&mutex);
+            t_proceso_memoria* nuevo = malloc(sizeof(t_proceso_memoria));
+            nuevo->pid = pid;
+            nuevo->instrucciones = instrucciones;
+            nuevo->tabla_paginas = list_create();
+            nuevo->cantidad_paginas = 4; // Simulación
+            nuevo->esta_suspendido = false;
+            
+            // Crear tabla de páginas inicial
+            for (int i = 0; i < nuevo->cantidad_paginas; i++) {
+                t_entrada_pagina* entrada = malloc(sizeof(t_entrada_pagina));
+                entrada->pagina_logica = i;
+                entrada->marco_fisico = asignar_marco_libre();
+                entrada->presente = true;
+                entrada->modificado = false;
+                
+                if (entrada->marco_fisico != -1) {
+                    tabla_marcos[entrada->marco_fisico] = pid;
+                }
+                
+                list_add(nuevo->tabla_paginas, entrada);
+            }
+            list_add(lista_procesos_memoria, nuevo);
+            pthread_mutex_unlock(&mutex);
+
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_NEW_PCB, ok);
+            destroy_generico(ok);
+        }
+
+        // --- SUSPENDER PROCESO: guarda páginas en swap ---
+        else if (op == OP_SUSPENDER_PROCESO) {
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+            
+            suspender_proceso(pid, config);
+
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_SUSPENDER_PROCESO, ok);
+            destroy_generico(ok);
+        }
+
+        // --- DESUSPENDER PROCESO: restaura páginas desde swap ---
+        else if (op == OP_DESUSPENDER_PROCESO) {
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+            
+            desuspender_proceso(pid, config);
+
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_DESUSPENDER_PROCESO, ok);
+            destroy_generico(ok);
+        }
+
+        // --- FINALIZAR PROCESO: libera completamente el proceso ---
+        else if (op == OP_FINALIZAR_PROCESO) {
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+
+            finalizar_proceso(pid);
+
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_FINALIZAR_PROCESO, ok);
+            destroy_generico(ok);
+        }
+
+        // --- MEMORY DUMP: genera archivo con estado completo ---
+        else if (op == OP_MEMORY_DUMP) {
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+
+            generar_memory_dump(pid, config);
+
+            t_generico* ok = crear_generico(0, 0, "Dump OK");
+            enviar_generico(client_fd, OP_MEMORY_DUMP, ok);
+            destroy_generico(ok);
+        }
+
+        // --- READ: CPU lee de memoria ---
+        else if (op == OP_READ) {
+            int pid, direccion_logica;
+            recv(client_fd, &pid, sizeof(int), 0);
+            recv(client_fd, &direccion_logica, sizeof(int), 0);
+            
+            int valor = leer_memoria_mejorado(pid, direccion_logica);
+            
+            t_generico* resp = crear_generico(valor, 0, "");
+            enviar_generico(client_fd, OP_READ, resp);
+            destroy_generico(resp);
+        }
+
+        // --- WRITE: CPU escribe en memoria ---
+        else if (op == OP_WRITE) {
+            int pid, direccion_logica, valor;
+            recv(client_fd, &pid, sizeof(int), 0);
+            recv(client_fd, &direccion_logica, sizeof(int), 0);
+            recv(client_fd, &valor, sizeof(int), 0);
+            
+            escribir_memoria_mejorado(pid, direccion_logica, valor);
+            
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_WRITE, ok);
+            destroy_generico(ok);
+        }
+
+        else if (op == OP_GET_INSTRUCTIONS) {
+            const char* instrucciones[] = {"read", "WRITE", "IO", "HANDSHAKE", "FIN"};
+            int count = sizeof(instrucciones) / sizeof(instrucciones[0]);
+            char lista[1024] = {0};
+            for (int i = 0; i < count; i++) {
+                strcat(lista, instrucciones[i]);
+                if (i < count - 1) strcat(lista, ";");
+            }
+            t_generico* resp_ins = crear_generico(0, 0, lista);
+            enviar_generico(client_fd, OP_GET_INSTRUCTIONS, resp_ins);
+            destroy_generico(resp_ins);
+        }
+
+        else if (op == OP_GET_FREE_SPACE) {
+            char espacio_libre[50];
+            snprintf(espacio_libre, 50, "%d", cantidad_marcos * tamanio_pagina - (metricas.lecturas_memoria + metricas.escrituras_memoria) * sizeof(int));
+            t_generico* resp_free = crear_generico(0, 0, espacio_libre);
+            enviar_generico(client_fd, OP_GET_FREE_SPACE, resp_free);
+            destroy_generico(resp_free);
+        }
+
+        destroy_generico(recibir_generico(client_fd, &op));
         close(client_fd);
-        continue;
     }
 
-    if (op == OP_NEW_PCB) {
-        // INIT_PROC: devolvemos OK
-        t_generico* ok = crear_generico(0, 0, "OK");
-        enviar_generico(client_fd, OP_NEW_PCB, ok);
-        destroy_generico(ok);
-    }
-    else if (op == OP_GET_INSTRUCTIONS) {
-        // GET_INSTRUCTIONS: devolvemos siempre 3 intrucciones
-        const char* instrucciones[] = {"READ","WRITE","IO","HANDSHAKE","FIN"};
-    int count = sizeof(instrucciones)/sizeof(instrucciones[0]);
-    char lista[1024] = {0};
-    for (int i = 0; i < count; i++) {
-        strcat(lista, instrucciones[i]);
-        if (i < count - 1) strcat(lista, ";");
-    }
-    t_generico* resp_ins = crear_generico(0, 0, lista);
-    enviar_generico(client_fd, OP_GET_INSTRUCTIONS, resp_ins);
-    destroy_generico(resp_ins);
-    }
+    // Cleanup
+    free(memoria_usuario);
+    free(tabla_marcos);
+    list_destroy_and_destroy_elements(lista_procesos_memoria, free);
+    list_destroy_and_destroy_elements(tabla_swap, free);
+    list_destroy_and_destroy_elements(tlb, free);
     
-    ///// AGREGADO NUEVO /////
-    else if (op == OP_GET_FREE_SPACE) {
-    // Mock: devolvemos un valor fijo de espacio libre, por ejemplo 4096
-     t_generico* resp_free = crear_generico(0, 0, "4096");
-    enviar_generico(client_fd, OP_GET_FREE_SPACE, resp_free);
-    destroy_generico(resp_free);
+    // Limpiar cache con sus datos
+    for (int i = 0; i < list_size(cache); i++) {
+        t_entrada_cache* entrada = list_get(cache, i);
+        if (entrada->datos) free(entrada->datos);
+        free(entrada);
     }
-           
-    // Ignorar otras ops…
-
-    destroy_generico(req);
-    close(client_fd);
-    }
-
-    //pthread_join(hilo, NULL);
+    list_destroy(cache);
+    
+    config_destroy(config);
     log_destroy(logger);
     return 0;
 }
-
