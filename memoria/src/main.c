@@ -16,7 +16,7 @@
 #include <stdbool.h>
 
 // Códigos de operación según consigna
-#define OP_NEW_PCB          5
+#define INIT_PROC         5
 #define OP_GET_INSTRUCTIONS 11
 #define OP_GET_FREE_SPACE   12
 #define OP_SUSPENDER_PROCESO 20
@@ -674,7 +674,7 @@ int main(int argc, char* argv[]) {
         recv(client_fd, &op, sizeof(uint8_t), 0);
 
         // --- INICIAR PROCESO: el Kernel envía PID y ruta del archivo de pseudocódigo ---
-        if (op == OP_NEW_PCB) {
+        if (op == INIT_PROC) {
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
 
@@ -712,7 +712,7 @@ int main(int argc, char* argv[]) {
             pthread_mutex_unlock(&mutex);
 
             t_generico* ok = crear_generico(0, 0, "OK");
-            enviar_generico(client_fd, OP_NEW_PCB, ok);
+            enviar_generico(client_fd, INIT_PROC, ok);
             destroy_generico(ok);
         }
 
