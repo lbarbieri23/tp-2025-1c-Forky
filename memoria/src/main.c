@@ -387,7 +387,7 @@ void* manejarCPU(void* arg) {
                     break;
                 } else {
                     t_instruccion* instruccion = list_get(proceso_memoria->instrucciones, recibido->pc);
-                    enviar_instruccion(conexionCPU, 0, instruccion);
+                    enviar_instruccion(conexionCPU, instruccion->operacion, instruccion);
                 }
                 break;
             }
