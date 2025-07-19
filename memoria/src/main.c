@@ -97,7 +97,7 @@ t_entrada_tlb* buscar_en_tlb(int pid, int pagina_logica) {
             return entrada;
         }
     }
-    return NULL; // TLB Miss
+    return NULL; // TLB fallo
 }
 
 void agregar_a_tlb(int pid, int pagina_logica, int marco_fisico) {
@@ -156,7 +156,7 @@ t_entrada_cache* buscar_en_cache(int marco) {
             return entrada;
         }
     }
-    return NULL; // Cache Miss
+    return NULL; // fallo en cache
 }
 
 void agregar_a_cache(int marco, void* datos) {
@@ -196,8 +196,7 @@ void agregar_a_cache(int marco, void* datos) {
     nueva->valido = true;
     list_add(cache, nueva);
 }
-
-// ======================== FUNCIONES DE GESTIÓN DE MEMORIA ========================
+// ======================== ESTRUCTURAS DE PROCESOS Y SWAP ========================
 
 typedef struct {
     int pid;
@@ -231,11 +230,11 @@ int traducir_direccion(int pid, int direccion_logica) {
     // 1. Buscar en TLB primero
     t_entrada_tlb* entrada_tlb = buscar_en_tlb(pid, pagina_logica);
     if (entrada_tlb) {
-        printf("🎯 TLB HIT: PID %d, Página %d -> Marco %d\n", pid, pagina_logica, entrada_tlb->marco_fisico);
+        printf("PID %d, Página %d -> Marco %d\n", pid, pagina_logica, entrada_tlb->marco_fisico);
         return entrada_tlb->marco_fisico * tamanio_pagina + offset;
     }
     
-    printf("❌ TLB MISS: PID %d, Página %d\n", pid, pagina_logica);
+    printf("PID %d, Página %d\n", pid, pagina_logica);
     
     // 2. Buscar en tabla de páginas del proceso
     t_proceso_memoria* proceso = NULL;
@@ -263,7 +262,7 @@ int traducir_direccion(int pid, int direccion_logica) {
     
     // 4. Si la página no está presente, cargar desde swap
     if (!entrada_pagina->presente) {
-        printf("📥 Page Fault: Cargando página %d de PID %d desde SWAP\n", pagina_logica, pid);
+        printf("Page Fault: Cargando página %d de PID %d desde SWAP\n", pagina_logica, pid);
         
         // Asignar un marco libre
         int marco = asignar_marco_libre();
@@ -299,13 +298,13 @@ int leer_memoria_mejorado(int pid, int direccion_logica) {
     // 2. Buscar en cache
     t_entrada_cache* cache_entry = buscar_en_cache(marco);
     if (cache_entry) {
-        printf("🚀 Cache HIT: Marco %d\n", marco);
+        printf("Cache acierto: Marco %d\n", marco);
         int offset = direccion_fisica % tamanio_pagina;
         int* datos = (int*)cache_entry->datos;
         return datos[offset / sizeof(int)];
     }
     
-    printf("💾 Cache MISS: Marco %d - Acceso a memoria principal\n", marco);
+    printf("Cache fallo: Marco %d - Acceso a memoria principal\n", marco);
     
     // 3. Leer de memoria principal
     usleep(retardo_memoria); // Simular retardo de memoria
@@ -344,7 +343,7 @@ void escribir_memoria_mejorado(int pid, int direccion_logica, int valor) {
     mem[offset / sizeof(int)] = valor;
     metricas.escrituras_memoria++;
     
-    printf("✍️ Escritura: PID %d, Dir. Lógica %d -> Dir. Física %d, Valor %d\n", 
+    printf("Escritura: PID %d, Dir. Lógica %d -> Dir. Física %d, Valor %d\n", 
            pid, direccion_logica, direccion_fisica, valor);
 }
 
@@ -422,7 +421,7 @@ void inicializar_swap(t_config* config) {
     int fd = open(path, O_CREAT | O_RDWR, 0666);
     if (fd < 0 || ftruncate(fd, tam) != 0) { perror("swapfile.bin"); exit(1); }
     close(fd);
-    printf("✅ Swap inicializado: %s (%d bytes)\n", path, tam);
+    printf("Swap inicializado: %s (%d bytes)\n", path, tam);
 }
 
 void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
@@ -434,7 +433,7 @@ void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
     e->pid = pid; e->pagina_logica = pag; e->offset_archivo = offset;
     list_add(tabla_swap, e);
     metricas.accesos_swap++;
-    printf("📤 Página %d de PID %d guardada en SWAP (offset %d)\n", pag, pid, offset);
+    printf("Página %d de PID %d guardada en SWAP (offset %d)\n", pag, pid, offset);
 }
 
 void leer_de_swap(int pid, int pag, void* destino, t_config* cfg) {
@@ -450,7 +449,7 @@ void leer_de_swap(int pid, int pag, void* destino, t_config* cfg) {
     fread(destino, tamanio_pagina, 1, f);
     fclose(f);
     metricas.accesos_swap++;
-    printf("📥 Página %d de PID %d leída desde SWAP (offset %d)\n", pag, pid, offset);
+    printf("Página %d de PID %d leída desde SWAP (offset %d)\n", pag, pid, offset);
 }
 
 void suspender_proceso(int pid, t_config* config) {
@@ -464,7 +463,7 @@ void suspender_proceso(int pid, t_config* config) {
             }
             p->esta_suspendido = true;
             metricas.procesos_suspendidos++;
-            printf("🔒 Proceso %d suspendido\n", pid);
+            printf("Proceso %d suspendido\n", pid);
             break;
         }
     }
@@ -483,7 +482,7 @@ void desuspender_proceso(int pid, t_config* config) {
             }
             p->esta_suspendido = false;
             metricas.procesos_desuspendidos++;
-            printf("🔓 Proceso %d desuspendido\n", pid);
+            printf("Proceso %d desuspendido\n", pid);
             break;
         }
     }
@@ -523,7 +522,7 @@ void finalizar_proceso(int pid) {
             list_destroy_and_destroy_elements(proc->tabla_paginas, free);
             list_remove(lista_procesos_memoria, i);
             free(proc);
-            printf("☠️ Proceso %d finalizado y liberado\n", pid);
+            printf("Proceso %d finalizado y liberado\n", pid);
             break;
         }
     }
@@ -598,7 +597,7 @@ void generar_memory_dump(int pid, t_config* config) {
         fprintf(dump, "Escrituras memoria: %d\n", metricas.escrituras_memoria);
         
         fclose(dump);
-        printf("📝 Dump generado: %s\n", filename);
+        printf("Dump generado: %s\n", filename);
     }
 }
 
