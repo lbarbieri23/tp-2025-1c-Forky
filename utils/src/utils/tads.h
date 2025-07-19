@@ -169,7 +169,15 @@ int enviar_pedido_instruccion(int socket, uint8_t codigo_operacion, t_pedido_ins
  */
 t_pedido_instruccion* recibir_pedido_instruccion(int socket, uint8_t* codop);
 
-
+typedef enum {
+    ESTADO_NEW,
+    ESTADO_READY,
+    ESTADO_EXEC,
+    ESTADO_BLOCKED,
+    ESTADO_SUSP_BLOCKED,
+    ESTADO_SUSP_READY,
+    ESTADO_EXIT
+} estado_proceso_t;
 
 
 
