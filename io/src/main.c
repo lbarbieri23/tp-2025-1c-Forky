@@ -1,18 +1,33 @@
 #include <utils/hello.h>
-#include <utils/funcionesComunes.h>
+#include "../../utils/src/utils/funcionesComunes.h"
 #include <utils/tads.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <commons/string.h>
 #include <readline/readline.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <netdb.h>
+#include <sys/socket.h>
 
 #define IO_CONFIG_PATH "io.config"
 #define OP_IO_REQUEST   20
 #define OP_IO_COMPLETE  21
+#define OP_HANDSHAKE    10
+#define OP_IO_GET_WORK  23
+#define OP_IO_DISCONNECT 24
 
 int main(int argc, char* argv[]) {
 
+    // Validar parámetros de entrada
+    if (argc != 2) {
+        printf("Uso: %s [nombre_interfaz]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    char* nombre_interfaz = argv[1];
     t_log* logger;
     saludar("io");
 
@@ -23,49 +38,112 @@ int main(int argc, char* argv[]) {
     free(path);
 
     logger = log_create("io.log", "IO", true, LOG_LEVEL_INFO);
+    log_info(logger, "Iniciando interfaz IO: %s", nombre_interfaz);
 
-    char* puertoDeKernel = malloc(5);   //Iniciar conexión-cliente con Kernel
-    puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");
+    char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");   //Iniciar conexión-cliente con Kernel
     printf("Abriendo puerto %s\n", puertoDeKernel);
-    int conexionKernel = conectarAServidor(puertoDeKernel);
+    
+    // Crear socket y conectar (sin handshake automático)
+    int err;
+    struct addrinfo hints, *server_info;
 
-    free(puertoDeKernel);
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
 
-    if (conexionKernel < 0) {
+    err = getaddrinfo("127.0.0.1", puertoDeKernel, &hints, &server_info);
+
+    int conexionKernel = socket(server_info->ai_family, 
+                            server_info->ai_socktype,
+                            server_info->ai_protocol);
+
+    err = connect(conexionKernel, server_info->ai_addr, server_info->ai_addrlen);
+    freeaddrinfo(server_info);
+
+    if (err == -1) {
         log_error(logger, "IO: no se pudo conectar al Kernel");
         return EXIT_FAILURE;
     }
 
-    log_info(logger, "IO: conexión establecida, socket %d", conexionKernel);
+    // Handshake enviando el nombre de la interfaz
+    t_generico* handshake_msg = crear_generico(0, 0, nombre_interfaz);
+    enviar_generico(conexionKernel, OP_HANDSHAKE, handshake_msg);
+    destroy_generico(handshake_msg);
+    close(conexionKernel); // Cerrar conexión inicial después del handshake
 
+    log_info(logger, "IO: handshake completado, interfaz '%s' registrada", nombre_interfaz);
 
-
-    //Bucle de atención a peticiones I/O
+    //Bucle de polling para solicitar trabajo del Kernel
     while (1) {
-        uint8_t codop;
-        // 1) recibo un genérico desde Kernel
-        t_generico* gen = recibir_generico(conexionKernel, &codop);
-
-        if (codop == OP_IO_REQUEST) {
-            int pid    = gen->data1;   
-            int rafaga = gen->data2;
-
-            log_info(logger, "PID %d: inicio I/O %d ms", pid, rafaga);
-            usleep(rafaga * 1000);
-            log_info(logger, "PID %d: fin I/O", pid);
-
-            // 2) Enviar genérico de completado
-            t_generico* reply = crear_generico(pid, 0, "");
-            enviar_generico(conexionKernel, OP_IO_COMPLETE, reply);
-            destroy_generico(reply);
+        // 1) Solicitar trabajo al Kernel
+        int conexionKernel_work = conectarAServidor(puertoDeKernel);
+        if (conexionKernel_work < 0) {
+            log_error(logger, "No se pudo conectar al Kernel para solicitar trabajo");
+            sleep(1);
+            continue;
         }
-
-        // Liberar peticion
-        destroy_generico(gen);
+        
+        t_generico* solicitud = crear_generico(0, 0, nombre_interfaz);
+        if (enviar_generico(conexionKernel_work, OP_IO_GET_WORK, solicitud) < 0) {
+            log_error(logger, "Error al solicitar trabajo al Kernel");
+            destroy_generico(solicitud);
+            close(conexionKernel_work);
+            sleep(1);
+            continue;
+        }
+        destroy_generico(solicitud);
+        
+        // 2) Recibir respuesta del Kernel
+        uint8_t codop;
+        t_generico* trabajo = recibir_generico(conexionKernel_work, &codop);
+        
+        if (trabajo && codop == OP_IO_REQUEST) {
+            // Verificar si hay trabajo real
+            if (strcmp(trabajo->str_generico, "NO_WORK") == 0) {
+                // No hay trabajo - esperar antes de volver a preguntar
+                destroy_generico(trabajo);
+                close(conexionKernel_work);
+                sleep(1);
+                continue;
+            }
+            
+            int pid = trabajo->data1;
+            int tiempo_io = trabajo->data2;
+            
+            log_info(logger, "## PID: %d - Inicio de IO - Tiempo: %d", pid, tiempo_io);
+            usleep(tiempo_io * 1000);
+            log_info(logger, "## PID: %d - Fin de IO", pid);
+            
+            // 3) Notificar completación al Kernel
+            int conexionKernel_complete = conectarAServidor(puertoDeKernel);
+            if (conexionKernel_complete >= 0) {
+                t_generico* completado = crear_generico(pid, 0, nombre_interfaz);
+                if (enviar_generico(conexionKernel_complete, OP_IO_COMPLETE, completado) < 0) {
+                    log_error(logger, "Error al notificar completación al Kernel");
+                }
+                destroy_generico(completado);
+                close(conexionKernel_complete);
+            }
+        }
+        
+        if (trabajo) destroy_generico(trabajo);
+        close(conexionKernel_work);
+        
+        // Breve pausa antes de solicitar más trabajo
+        usleep(100000); // 100ms
     }
 
-    //Cierre (no alcanzado)
+    //Cierre (no alcanzado normalmente)
+    // Enviar desconexión si fuera necesario
+    int conexionKernel_disconnect = conectarAServidor(puertoDeKernel);
+    if (conexionKernel_disconnect >= 0) {
+        t_generico* disconnect_msg = crear_generico(0, 0, nombre_interfaz);
+        enviar_generico(conexionKernel_disconnect, OP_IO_DISCONNECT, disconnect_msg);
+        destroy_generico(disconnect_msg);
+        close(conexionKernel_disconnect);
+    }
+    
     log_destroy(logger);
-    close(conexionKernel);
+    config_destroy(config);
     return EXIT_SUCCESS;
 }

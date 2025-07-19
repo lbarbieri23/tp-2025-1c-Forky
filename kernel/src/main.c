@@ -10,8 +10,10 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../utils/src/utils/tads.h"
 #include <time.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <errno.h>
 
 // Códigos de operación según consigna
 #define INIT_PROC           5
@@ -21,7 +23,10 @@
 #define OP_IO_COMPLETE      21
 #define OP_GET_FREE_SPACE   12
 #define OP_EXIT             22
-#define OP_SUSPEND          30 
+#define OP_SUSPEND          30
+#define OP_HANDSHAKE        10
+#define OP_IO_GET_WORK      23
+#define OP_IO_DISCONNECT    24 
 
 #define KERNEL_CONFIG_PATH "kernel.config"
 
@@ -94,7 +99,16 @@ typedef struct {
     time_t tiempo_bloqueo;
 } t_bloqueo;
 
+// Estructuras para administración de dispositivos I/O
+typedef struct {
+    char* nombre_dispositivo;
+    t_list* cola_espera;        // Cola de PCBs esperando este dispositivo
+    t_list* procesos_en_io;     // PCBs actualmente haciendo I/O en este dispositivo
+} t_dispositivo_io;
+
 t_list* lista_bloqueos; // Lista auxiliar para manejar tiempos de bloqueo
+t_list* dispositivos_io; // Lista de dispositivos I/O conectados
+pthread_mutex_t mutex_dispositivos_io;
 
 static int pid_buscado;
 
@@ -146,6 +160,7 @@ void inicializar_mutexes() {
     pthread_mutex_init(&mutex_cola_susp_blocked, NULL);
     pthread_mutex_init(&mutex_cola_susp_ready, NULL);
     pthread_mutex_init(&mutex_lista_bloqueos, NULL);
+    pthread_mutex_init(&mutex_dispositivos_io, NULL);
 }
 
 // Función para destruir todos los mutexes
@@ -156,6 +171,7 @@ void destruir_mutexes() {
     pthread_mutex_destroy(&mutex_cola_susp_blocked);
     pthread_mutex_destroy(&mutex_cola_susp_ready);
     pthread_mutex_destroy(&mutex_lista_bloqueos);
+    pthread_mutex_destroy(&mutex_dispositivos_io);
 }
 
 // Función para crear la estructura de datos del hilo
@@ -348,6 +364,59 @@ pthread_t crear_hilo_cpu(int fd_cpu, int id_cpu, t_log* logger, t_config* config
     return hilo_cpu;
 }
 
+// ===== FUNCIONES AUXILIARES PARA DISPOSITIVOS I/O =====
+
+// Crear un nuevo dispositivo I/O
+t_dispositivo_io* crear_dispositivo_io(const char* nombre) {
+    t_dispositivo_io* dispositivo = malloc(sizeof(t_dispositivo_io));
+    if (!dispositivo) return NULL;
+    
+    dispositivo->nombre_dispositivo = strdup(nombre);
+    dispositivo->cola_espera = list_create();
+    dispositivo->procesos_en_io = list_create();
+    
+    return dispositivo;
+}
+
+// Liberar un dispositivo I/O
+void liberar_dispositivo_io(t_dispositivo_io* dispositivo) {
+    if (dispositivo) {
+        free(dispositivo->nombre_dispositivo);
+        list_destroy_and_destroy_elements(dispositivo->cola_espera, free);
+        list_destroy_and_destroy_elements(dispositivo->procesos_en_io, free);
+        free(dispositivo);
+    }
+}
+
+// Buscar dispositivo I/O por nombre
+t_dispositivo_io* buscar_dispositivo_por_nombre(const char* nombre) {
+    pthread_mutex_lock(&mutex_dispositivos_io);
+    for (int i = 0; i < list_size(dispositivos_io); i++) {
+        t_dispositivo_io* dispositivo = list_get(dispositivos_io, i);
+        if (strcmp(dispositivo->nombre_dispositivo, nombre) == 0) {
+            pthread_mutex_unlock(&mutex_dispositivos_io);
+            return dispositivo;
+        }
+    }
+    pthread_mutex_unlock(&mutex_dispositivos_io);
+    return NULL;
+}
+
+
+
+// Remover dispositivo de la lista
+void remover_dispositivo_io(t_dispositivo_io* dispositivo_target) {
+    pthread_mutex_lock(&mutex_dispositivos_io);
+    for (int i = 0; i < list_size(dispositivos_io); i++) {
+        t_dispositivo_io* dispositivo = list_get(dispositivos_io, i);
+        if (dispositivo == dispositivo_target) {
+            list_remove(dispositivos_io, i);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_dispositivos_io);
+}
+
 int main(int argc, char* argv[]) {
     // 1. Saludo y lectura de configuración
     saludar("kernel");
@@ -382,6 +451,8 @@ int main(int argc, char* argv[]) {
     if (!cola_susp_ready) { log_error(logger, "Fallo al crear cola_susp_ready"); exit(EXIT_FAILURE); }
     lista_bloqueos = list_create();
     if (!lista_bloqueos) { log_error(logger, "Fallo al crear lista_bloqueos"); exit(EXIT_FAILURE); }
+    dispositivos_io = list_create();
+    if (!dispositivos_io) { log_error(logger, "Fallo al crear dispositivos_io"); exit(EXIT_FAILURE); }
 
 // 5. Conexiones iniciales
     char* ip = config_get_string_value(config, "IP");
@@ -516,67 +587,176 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // 6c. Administración de I/O (mantener funcionalidad original)
+        // 6c. Administración de I/O - Manejo de múltiples dispositivos simultáneos
         int sock_io = aceptarCliente(server_io);
         if (sock_io >= 0) {
             uint8_t op_code;
             t_generico* io_gen = recibir_generico(sock_io, &op_code);
             if (io_gen) {
-                if (op_code == OP_IO_REQUEST) {
-                    t_pcb* pcb = malloc(sizeof(t_pcb));
-                    if (pcb) {
-                        pcb->pid = io_gen->data1;
-                        pcb->pc  = io_gen->data2;
+                if (op_code == OP_HANDSHAKE) {
+                    // Nuevo dispositivo I/O conectándose - registrar con su nombre
+                    char* nombre_dispositivo = io_gen->str_generico;
+                    t_dispositivo_io* dispositivo = crear_dispositivo_io(nombre_dispositivo);
+                    if (dispositivo) {
+                        pthread_mutex_lock(&mutex_dispositivos_io);
+                        list_add(dispositivos_io, dispositivo);
+                        pthread_mutex_unlock(&mutex_dispositivos_io);
+                        log_info(logger, "Dispositivo I/O '%s' registrado exitosamente", nombre_dispositivo);
+                    } else {
+                        log_error(logger, "Error al registrar dispositivo I/O '%s'", nombre_dispositivo);
+                    }
+                }
+                else if (op_code == OP_IO_REQUEST) {
+                    // Solicitud de I/O con formato: PID, sleeptime, nombre_dispositivo
+                    uint32_t pid = io_gen->data1;
+                    uint32_t sleeptime = io_gen->data2;
+                    char* nombre_dispositivo = io_gen->str_generico;
+                    
+                    // Validar si el dispositivo I/O existe
+                    t_dispositivo_io* dispositivo = buscar_dispositivo_por_nombre(nombre_dispositivo);
+                    if (!dispositivo) {
+                        // Dispositivo no existe -> proceso a EXIT
+                        log_error(logger, "PID %d: I/O solicitado a dispositivo inexistente '%s' -> EXIT", pid, nombre_dispositivo);
                         
-                        pthread_mutex_lock(&mutex_cola_block);
-                        list_add(cola_block, pcb);
-                        pthread_mutex_unlock(&mutex_cola_block);
+                        // Buscar PCB en las colas y moverlo a EXIT
+                        pid_buscado = pid;
+                        t_pcb* pcb = NULL;
                         
-                        // Registrar tiempo de entrada a BLOCKED
-                        t_bloqueo* b = malloc(sizeof(t_bloqueo));
-                        if (b) {
-                            b->pcb = pcb;
-                            b->tiempo_bloqueo = time(NULL);
-                            pthread_mutex_lock(&mutex_lista_bloqueos);
-                            list_add(lista_bloqueos, b);
-                            pthread_mutex_unlock(&mutex_lista_bloqueos);
+                        pthread_mutex_lock(&mutex_cola_ready);
+                        pcb = list_remove_by_condition(cola_ready, pcb_tiene_pid);
+                        pthread_mutex_unlock(&mutex_cola_ready);
+                        
+                        if (pcb) {
+                            // Notificar EXIT a Memoria
+                            t_generico* gen_exit = crear_generico(pid, 0, "");
+                            enviar_generico(fd_mem, OP_EXIT, gen_exit);
+                            destroy_generico(gen_exit);
+                            free(pcb);
+                            log_info(logger, "PID %d: READY -> EXIT (dispositivo I/O inexistente)", pid);
                         }
-                        log_info(logger, "PID %d: EXEC -> BLOCK (I/O)", pcb->pid);
-
-                        // Reenviar petición a módulo I/O 2
-                        char* ip_io = config_get_string_value(config, "IP");
-                        int puerto_io2 = config_get_int_value(config, "PUERTOIO2");
-                        char* puerto_io2_str = string_itoa(puerto_io2);
-                        int fd_io = conectarAServidor(puerto_io2_str);
-                        if (fd_io >= 0) {
-                            if (enviar_generico(fd_io, OP_IO_REQUEST, io_gen) < 0) {
-                                log_error(logger, "Fallo al reenviar petición de I/O a IO2 para PID %d", pcb->pid);
+                    } else {
+                        // Dispositivo existe -> agregar proceso a cola de espera del dispositivo
+                        t_pcb* pcb = malloc(sizeof(t_pcb));
+                        if (pcb) {
+                            pcb->pid = pid;
+                            pcb->pc = 0; // PC se actualiza según necesidad
+                            pcb->tamanio = sleeptime; // Usar tamanio para almacenar sleeptime temporalmente
+                            
+                            // Agregar a la cola de espera del dispositivo específico
+                            list_add(dispositivo->cola_espera, pcb);
+                            
+                            // También agregar a cola_block general para manejo de suspensión
+                            pthread_mutex_lock(&mutex_cola_block);
+                            t_pcb* pcb_block = malloc(sizeof(t_pcb));
+                            pcb_block->pid = pid;
+                            pcb_block->pc = 0;
+                            pcb_block->tamanio = sleeptime;
+                            list_add(cola_block, pcb_block);
+                            pthread_mutex_unlock(&mutex_cola_block);
+                            
+                            // Registrar tiempo de bloqueo
+                            t_bloqueo* b = malloc(sizeof(t_bloqueo));
+                            if (b) {
+                                b->pcb = pcb_block;
+                                b->tiempo_bloqueo = time(NULL);
+                                pthread_mutex_lock(&mutex_lista_bloqueos);
+                                list_add(lista_bloqueos, b);
+                                pthread_mutex_unlock(&mutex_lista_bloqueos);
                             }
-                            close(fd_io);
+                            
+                            log_info(logger, "PID %d: EXEC -> BLOCK (%s, sleeptime: %d)", pid, nombre_dispositivo, sleeptime);
+                            
+                            log_info(logger, "PID %d: Agregado a cola de espera para dispositivo '%s' (posición %d)", 
+                                     pid, nombre_dispositivo, list_size(dispositivo->cola_espera));
                         }
-                        free(puerto_io2_str);
-                        free(ip_io);
+                    }
+                }
+                else if (op_code == OP_IO_GET_WORK) {
+                    // Dispositivo I/O solicitando trabajo
+                    char* nombre_dispositivo = io_gen->str_generico;
+                    t_dispositivo_io* dispositivo = buscar_dispositivo_por_nombre(nombre_dispositivo);
+                    
+                    if (dispositivo && !list_is_empty(dispositivo->cola_espera)) {
+                        // Hay trabajo pendiente - enviar siguiente proceso
+                        t_pcb* pcb_to_process = list_remove(dispositivo->cola_espera, 0);
+                        list_add(dispositivo->procesos_en_io, pcb_to_process);
+                        
+                        // Enviar petición I/O al dispositivo
+                        t_generico* work = crear_generico(pcb_to_process->pid, pcb_to_process->tamanio, "");
+                        if (enviar_generico(sock_io, OP_IO_REQUEST, work) >= 0) {
+                            log_info(logger, "PID %d: Iniciando I/O en dispositivo '%s'", pcb_to_process->pid, nombre_dispositivo);
+                        } else {
+                            log_error(logger, "Error al enviar trabajo I/O a dispositivo '%s' para PID %d", nombre_dispositivo, pcb_to_process->pid);
+                        }
+                        destroy_generico(work);
+                    } else {
+                        // No hay trabajo pendiente - enviar respuesta vacía
+                        t_generico* no_work = crear_generico(0, 0, "NO_WORK");
+                        enviar_generico(sock_io, OP_IO_REQUEST, no_work);
+                        destroy_generico(no_work);
+                        if (dispositivo) {
+                            log_info(logger, "Dispositivo '%s': No hay trabajo pendiente", nombre_dispositivo);
+                        }
                     }
                 }
                 else if (op_code == OP_IO_COMPLETE) {
-                    pid_buscado = io_gen->data1;
-                    t_pcb* pcb = NULL;
+                    // Completación de I/O - identificar dispositivo por nombre en str_generico
+                    uint32_t pid_complete = io_gen->data1;
+                    char* nombre_dispositivo = io_gen->str_generico;
+                    t_dispositivo_io* dispositivo = buscar_dispositivo_por_nombre(nombre_dispositivo);
                     
-                    pthread_mutex_lock(&mutex_cola_block);
-                    pcb = list_remove_by_condition(cola_block, pcb_tiene_pid);
-                    pthread_mutex_unlock(&mutex_cola_block);
-                    
-                    if (pcb == NULL) {
-                        pthread_mutex_lock(&mutex_cola_susp_blocked);
-                        pcb = list_remove_by_condition(cola_susp_blocked, pcb_tiene_pid);
-                        pthread_mutex_unlock(&mutex_cola_susp_blocked);
+                    if (dispositivo) {
+                        // Remover proceso de procesos_en_io del dispositivo
+                        pid_buscado = pid_complete;
+                        t_pcb* pcb_io = NULL;
+                        for (int i = 0; i < list_size(dispositivo->procesos_en_io); i++) {
+                            t_pcb* pcb = list_get(dispositivo->procesos_en_io, i);
+                            if (pcb->pid == pid_complete) {
+                                pcb_io = list_remove(dispositivo->procesos_en_io, i);
+                                break;
+                            }
+                        }
                         
-                        if (pcb != NULL) {
+                        if (pcb_io) {
+                            free(pcb_io);
+                            log_info(logger, "PID %d: Completó I/O en dispositivo '%s'", pid_complete, dispositivo->nombre_dispositivo);
+                        }
+                        
+                        // Mover proceso completado de BLOCK a READY
+                        t_pcb* pcb = NULL;
+                        pthread_mutex_lock(&mutex_cola_block);
+                        pcb = list_remove_by_condition(cola_block, pcb_tiene_pid);
+                        pthread_mutex_unlock(&mutex_cola_block);
+                        
+                        if (pcb == NULL) {
+                            pthread_mutex_lock(&mutex_cola_susp_blocked);
+                            pcb = list_remove_by_condition(cola_susp_blocked, pcb_tiene_pid);
+                            pthread_mutex_unlock(&mutex_cola_susp_blocked);
+                            
+                            if (pcb != NULL) {
+                                // Eliminar t_bloqueo correspondiente
+                                pthread_mutex_lock(&mutex_lista_bloqueos);
+                                for (int i = 0; i < list_size(lista_bloqueos); i++) {
+                                    t_bloqueo* b = list_get(lista_bloqueos, i);
+                                    if (b->pcb->pid == pid_complete) {
+                                        list_remove(lista_bloqueos, i);
+                                        free(b);
+                                        break;
+                                    }
+                                }
+                                pthread_mutex_unlock(&mutex_lista_bloqueos);
+                                
+                                pthread_mutex_lock(&mutex_cola_susp_ready);
+                                list_add(cola_susp_ready, pcb);
+                                pthread_mutex_unlock(&mutex_cola_susp_ready);
+                                log_info(logger, "PID %d: SUSP_BLOCKED -> SUSP_READY (%s completado)", pid_complete, dispositivo->nombre_dispositivo);
+                            }
+                        } else {
                             // Eliminar t_bloqueo correspondiente
                             pthread_mutex_lock(&mutex_lista_bloqueos);
                             for (int i = 0; i < list_size(lista_bloqueos); i++) {
                                 t_bloqueo* b = list_get(lista_bloqueos, i);
-                                if (b->pcb->pid == pid_buscado) {
+                                if (b->pcb->pid == pid_complete) {
                                     list_remove(lista_bloqueos, i);
                                     free(b);
                                     break;
@@ -584,33 +764,63 @@ int main(int argc, char* argv[]) {
                             }
                             pthread_mutex_unlock(&mutex_lista_bloqueos);
                             
-                            pthread_mutex_lock(&mutex_cola_susp_ready);
-                            list_add(cola_susp_ready, pcb);
-                            pthread_mutex_unlock(&mutex_cola_susp_ready);
-                            log_info(logger, "PID %d: SUSP_BLOCKED -> SUSP_READY (I/O fin)", pid_buscado);
+                            pthread_mutex_lock(&mutex_cola_ready);
+                            list_add(cola_ready, pcb);
+                            pthread_mutex_unlock(&mutex_cola_ready);
+                            log_info(logger, "PID %d: BLOCK -> READY (%s completado)", pid_complete, dispositivo->nombre_dispositivo);
                         }
-                    } else {
-                        // Eliminar t_bloqueo correspondiente
-                        pthread_mutex_lock(&mutex_lista_bloqueos);
-                        for (int i = 0; i < list_size(lista_bloqueos); i++) {
-                            t_bloqueo* b = list_get(lista_bloqueos, i);
-                            if (b->pcb->pid == pid_buscado) {
-                                list_remove(lista_bloqueos, i);
-                                free(b);
-                                break;
-                            }
-                        }
-                        pthread_mutex_unlock(&mutex_lista_bloqueos);
+                    }
+                }
+                else if (op_code == OP_IO_DISCONNECT) {
+                    // Dispositivo I/O desconectándose
+                    char* nombre_dispositivo = io_gen->str_generico;
+                    t_dispositivo_io* dispositivo = buscar_dispositivo_por_nombre(nombre_dispositivo);
+                    
+                    if (dispositivo) {
+                        log_warning(logger, "Dispositivo I/O '%s' desconectándose", nombre_dispositivo);
                         
-                        pthread_mutex_lock(&mutex_cola_ready);
-                        list_add(cola_ready, pcb);
-                        pthread_mutex_unlock(&mutex_cola_ready);
-                        log_info(logger, "PID %d: BLOCK -> READY (I/O fin)", pid_buscado);
+                        // Mover todos los procesos en espera y en I/O de este dispositivo a EXIT
+                        while (!list_is_empty(dispositivo->cola_espera)) {
+                            t_pcb* pcb = list_remove(dispositivo->cola_espera, 0);
+                            
+                            // Notificar EXIT a Memoria
+                            t_generico* gen_exit = crear_generico(pcb->pid, 0, "");
+                            enviar_generico(fd_mem, OP_EXIT, gen_exit);
+                            destroy_generico(gen_exit);
+                            
+                            log_info(logger, "PID %d: -> EXIT (desconexión de dispositivo '%s')", pcb->pid, nombre_dispositivo);
+                            free(pcb);
+                        }
+                        
+                        while (!list_is_empty(dispositivo->procesos_en_io)) {
+                            t_pcb* pcb = list_remove(dispositivo->procesos_en_io, 0);
+                            
+                            // Notificar EXIT a Memoria
+                            t_generico* gen_exit = crear_generico(pcb->pid, 0, "");
+                            enviar_generico(fd_mem, OP_EXIT, gen_exit);
+                            destroy_generico(gen_exit);
+                            
+                            log_info(logger, "PID %d: -> EXIT (desconexión de dispositivo '%s')", pcb->pid, nombre_dispositivo);
+                            free(pcb);
+                        }
+                        
+                        // Remover y liberar dispositivo
+                        remover_dispositivo_io(dispositivo);
+                        liberar_dispositivo_io(dispositivo);
+                        log_info(logger, "Dispositivo I/O '%s' removido del sistema", nombre_dispositivo);
                     }
                 }
                 destroy_generico(io_gen);
+                
+                // Solo cerrar socket si no fue un handshake exitoso
+                if (op_code != OP_HANDSHAKE) {
+                    close(sock_io);
+                }
+            } else {
+                // Conexión cerrada sin mensaje válido
+                log_info(logger, "Conexión I/O cerrada sin mensaje válido (fd: %d)", sock_io);
+                close(sock_io);
             }
-            close(sock_io);
         }
 
         // Suspensión de procesos bloqueados (con protección de mutex)
@@ -630,6 +840,16 @@ int main(int argc, char* argv[]) {
     list_destroy_and_destroy_elements(cola_susp_blocked, free);
     list_destroy_and_destroy_elements(cola_susp_ready, free);
     list_destroy_and_destroy_elements(lista_bloqueos, free);
+    
+    // Limpiar dispositivos I/O
+    pthread_mutex_lock(&mutex_dispositivos_io);
+    while (!list_is_empty(dispositivos_io)) {
+        t_dispositivo_io* dispositivo = list_remove(dispositivos_io, 0);
+        liberar_dispositivo_io(dispositivo);
+    }
+    list_destroy(dispositivos_io);
+    pthread_mutex_unlock(&mutex_dispositivos_io);
+    
     destruir_mutexes();
     log_destroy(logger);
     config_destroy(config);
