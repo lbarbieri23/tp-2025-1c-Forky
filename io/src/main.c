@@ -22,12 +22,15 @@
 int main(int argc, char* argv[]) {
 
     // Validar parámetros de entrada
+    char* nombre_interfaz;
     if (argc != 2) {
         printf("Uso: %s [nombre_interfaz]\n", argv[0]);
-        return EXIT_FAILURE;
+        nombre_interfaz = "prueba";
+        //return EXIT_FAILURE;
+    }else{
+        nombre_interfaz = argv[1];
     }
-
-    char* nombre_interfaz = argv[1];
+    
     t_log* logger;
     saludar("io");
 

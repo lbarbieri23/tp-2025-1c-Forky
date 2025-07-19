@@ -119,7 +119,7 @@ bool pcb_tiene_pid(void* elemento) {
 }
 
 // Leer tiempo de suspensión desde config (si existe)
-    int TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); 
+    int TIEMPO_SUSPENSION;
 
 // Función para suspender procesos bloqueados demasiado tiempo
 t_list* mover_a_susp_blocked(t_list* cola_block, t_list* cola_susp_blocked, t_list* lista_bloqueos, t_log* logger) {
@@ -425,7 +425,7 @@ int main(int argc, char* argv[]) {
     string_append(&cwd, KERNEL_CONFIG_PATH);
     t_config* config = config_create(cwd);
     free(cwd);  
-
+    TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
 // Leer algoritmos de planificador
     char* algoritmo_corto   = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
     char* algoritmo_ingreso = config_get_string_value(config, "ALGORITMO_INGRESO_A_READY");
@@ -578,6 +578,7 @@ int main(int argc, char* argv[]) {
 
         // 6b. Aceptar conexiones de CPU y crear hilos
         int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
+        printf("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
         if (sock_cpu >= 0) {
             // Crear hilo para manejar esta CPU
             pthread_t hilo_cpu = crear_hilo_cpu(sock_cpu, id_cpu, logger, config, fd_mem);

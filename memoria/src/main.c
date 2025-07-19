@@ -640,7 +640,7 @@ int main(int argc, char* argv[]) {
     algoritmo_cache = config_get_string_value(config, "ALGORITMO_CACHE");
     retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     retardo_swap = config_get_int_value(config, "RETARDO_SWAP");
-    
+
     // Inicializar tabla de marcos (todos libres inicialmente)
     tabla_marcos = malloc(cantidad_marcos * sizeof(int));
     for (int i = 0; i < cantidad_marcos; i++) {
@@ -669,7 +669,7 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Kernel Conectado - FD: %d", conexionKernel);
 
     while (1) {
-        int client_fd = aceptarCliente(conexionKernel);
+        int client_fd = conexionKernel;
         uint8_t op;
         recv(client_fd, &op, sizeof(uint8_t), 0);
 

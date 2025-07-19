@@ -100,7 +100,7 @@ void* empaquetar_generico(uint8_t codigo_operacion, t_generico* generico, uint32
 
 //-------------------------------------FIN t_generico-------------------------------------//
 
-int crearServidor(char puerto[4]){
+int crearServidor(char puerto[6]){
     //Crear socket
     int err;
     struct addrinfo hints, *server_info;

@@ -121,6 +121,7 @@ t_instruccion* recibir_instruccion(int socket, uint8_t* codop);
 typedef struct {    //Faltan funciones asociadas
     uint32_t pid;
     uint32_t pc;
+    uint32_t tamanio;
     t_list* metricas_estado;
     t_list* metricas_tiempo;
 } t_pcb;
