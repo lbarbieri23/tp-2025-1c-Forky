@@ -415,7 +415,7 @@ void* aceptarCPUs(void* fd_escucha) {
 
 void inicializar_swap(t_config* config) {
     char* path = config_get_string_value(config, "PATH_SWAP");
-    int tam = config_get_int_value(config, "TAMANIO_SWAP");
+    int tam = config_get_int_value(config, "TAM_MEMORIA");
     char dir[256]; strcpy(dir, path);
     char* last = strrchr(dir, '/'); if (last) { *last = 0; char cmd[300]; snprintf(cmd, 300, "mkdir -p %s", dir); system(cmd); }
     int fd = open(path, O_CREAT | O_RDWR, 0666);
@@ -629,7 +629,7 @@ int main(int argc, char* argv[]) {
     config = config_create(path);
     config_global = config; // Asignar config global
     
-    tamanio_pagina = config_get_int_value(config, "TAMANIO_PAGINA");
+    tamanio_pagina = config_get_int_value(config, "TAM_PAGINA");
     cantidad_marcos = config_get_int_value(config, "CANTIDAD_MARCOS");
     memoria_usuario = malloc(tamanio_pagina * cantidad_marcos);
     
