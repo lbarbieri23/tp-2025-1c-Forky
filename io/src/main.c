@@ -45,7 +45,7 @@ int main(int argc, char* argv[]) {
 
     char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");   //Iniciar conexión-cliente con Kernel
     printf("Abriendo puerto %s\n", puertoDeKernel);
-    
+    char* ip = config_get_string_value(config, "IP_KERNEL");
     // Crear socket y conectar (sin handshake automático)
     int err;
     struct addrinfo hints, *server_info;
@@ -54,7 +54,7 @@ int main(int argc, char* argv[]) {
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
-    err = getaddrinfo("127.0.0.1", puertoDeKernel, &hints, &server_info);
+    err = getaddrinfo(ip, puertoDeKernel, &hints, &server_info);
 
     int conexionKernel = socket(server_info->ai_family, 
                             server_info->ai_socktype,
@@ -79,7 +79,7 @@ int main(int argc, char* argv[]) {
     //Bucle de polling para solicitar trabajo del Kernel
     while (1) {
         // 1) Solicitar trabajo al Kernel
-        int conexionKernel_work = conectarAServidor(puertoDeKernel);
+        int conexionKernel_work = conectarAServidor(puertoDeKernel, ip_ker);
         if (conexionKernel_work < 0) {
             log_error(logger, "No se pudo conectar al Kernel para solicitar trabajo");
             sleep(1);
