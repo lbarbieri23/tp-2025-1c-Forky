@@ -35,7 +35,7 @@ typedef struct
 
 
 // Prototipos de funciones
-int conectarAServidorConHandshake(char puerto[6], int32_t id_modulo);
+int conectarAServidorConHandshake(char puerto[6], char* ip, int32_t id_modulo);
 void asignarTamanoYNiveles(int conexionMemoria);
 
 t_instruccion fetch(int pid, int pc, int conexionMemoria);
@@ -136,16 +136,18 @@ int main(int argc, char* argv[]) {
 
 
     //Cargar configuraciones. Puertos
+    char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
     char* puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
-    conexionMemoria = conectarAServidor(puertoDeMemoria);
+    conexionMemoria = conectarAServidor(puertoDeMemoria, ip_mem);
 
     asignarTamanoYNiveles(conexionMemoria); //Ya conectado con Memoria, puedo pedirle el tamaño de página y cantidad de niveles
 
+    char* ip_ker = config_get_string_value(config, "IP_KERNEL");
     char* puerto_kernel_dispatch = config_get_string_value(config, "PUERTO_KERNEL_DISPATCH");
-    kernel_dispatch = conectarAServidorConHandshake(puerto_kernel_dispatch, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
+    kernel_dispatch = conectarAServidorConHandshake(puerto_kernel_dispatch, ip_ker, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
 
     char* puerto_kernel_interrupt = config_get_string_value(config, "PUERTO_KERNEL_INTERRUPT");
-    int kernel_interrupt = conectarAServidorConHandshake(puerto_kernel_interrupt, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
+    int kernel_interrupt = conectarAServidorConHandshake(puerto_kernel_interrupt, ip_ker,identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
     
     config_destroy(config);
     //Fin de configuraciones

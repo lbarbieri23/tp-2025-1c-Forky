@@ -33,7 +33,7 @@ int aceptarCliente(int fd_escucha);
  * @param puerto El puerto al que conectarse (string de 4 caracteres).
  * @return El file descriptor del socket conectado.
  */
-int conectarAServidor(char puerto[4]);
+int conectarAServidor(char puerto[4], char* ip);
 typedef struct {
     uint32_t data1;
     uint32_t data2;

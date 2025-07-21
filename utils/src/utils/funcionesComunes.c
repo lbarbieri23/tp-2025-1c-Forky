@@ -159,7 +159,7 @@ int aceptarCliente(int fd_escucha) {
     return fd_conexion;
 }
 
-int conectarAServidor(char puerto[4]){
+int conectarAServidor(char puerto[4], char* ip){
     //Crear socket
     int err;
     struct addrinfo hints, *server_info;
@@ -168,7 +168,7 @@ int conectarAServidor(char puerto[4]){
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
-    err = getaddrinfo("127.0.0.1", puerto, &hints, &server_info);
+    err = getaddrinfo(ip, puerto, &hints, &server_info);
 
     int fd_conexion = socket(server_info->ai_family, 
                             server_info->ai_socktype,

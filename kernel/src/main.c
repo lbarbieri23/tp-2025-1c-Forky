@@ -461,7 +461,7 @@ int main(int argc, char* argv[]) {
     int puerto_mem = config_get_int_value(config, "PUERTODEMEMORIA");
     char* puerto_mem_str = string_itoa(puerto_mem);
     log_info(logger, "Abriendo conexión a Memoria en puerto %s", puerto_mem_str);
-    int fd_mem = conectarAServidor(puerto_mem_str);
+    int fd_mem = conectarAServidor(puerto_mem_str, ip);
     if (fd_mem < 0) {
         log_error(logger, "No se pudo conectar a Memoria en puerto %d", puerto_mem);
         free(puerto_mem_str);
