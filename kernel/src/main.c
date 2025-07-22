@@ -427,8 +427,8 @@ int main(int argc, char* argv[]) {
     free(cwd);  
     TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
 // Leer algoritmos de planificador
-    char* algoritmo_corto   = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
-    char* algoritmo_ingreso = config_get_string_value(config, "ALGORITMO_INGRESO_A_READY");
+    char* algoritmo_corto_plazo = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
+    char* algoritmo_largo_plazo = config_get_string_value(config, "ALGORITMO_LARGO_PLAZO");
 
 // 2. Inicializar logger
     t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
@@ -511,70 +511,116 @@ int main(int argc, char* argv[]) {
 
     free(ip);
 
-// 6. Bucle principal: planificación y atención de eventos
+// 6. Bucle principal: Planificación y atención de I/O
     while (1) {
-        // 6a. Planificación de largo plazo: SUSP_READY -> READY (prioridad) y luego NEW -> READY (proceso más chico primero)
-        // Si hay procesos en SUSP_READY, siempre priorizarlos para pasar a READY
+        // 6a. Planificación de largo plazo
+        // SUSP_READY -> READY (FIFO con prioridad absoluta sobre NEW)
         pthread_mutex_lock(&mutex_cola_susp_ready);
-        pthread_mutex_lock(&mutex_cola_ready);
         if (!list_is_empty(cola_susp_ready)) {
             t_pcb* pcb = list_remove(cola_susp_ready, 0);
+            pthread_mutex_lock(&mutex_cola_ready);
             list_add(cola_ready, pcb);
-            log_info(logger, "PID %d: SUSP_READY -> READY (prioridad)", pcb->pid);
-        }
-        pthread_mutex_unlock(&mutex_cola_ready);
-        pthread_mutex_unlock(&mutex_cola_susp_ready);
-        
-        // Si no hay procesos en SUSP_READY, verificar NEW
-        pthread_mutex_lock(&mutex_cola_new);
-        if (!list_is_empty(cola_new)) {
-            // Buscar el proceso más chico en NEW (menor tamaño de memoria)
-            int idx_min = 0;
-            t_pcb* pcb_min = list_get(cola_new, 0);
-            for (int i = 1; i < list_size(cola_new); i++) {
-                t_pcb* pcb_tmp = list_get(cola_new, i);
-                if (pcb_tmp->tamanio < pcb_min->tamanio) {
-                    pcb_min = pcb_tmp;
-                    idx_min = i;
-                }
-            }
-            
-            // Consultar a Memoria si hay espacio para el proceso más chico
-            t_generico* req = crear_generico(pcb_min->pid, pcb_min->pc, "0");
-            if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
-                destroy_generico(req);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            pthread_mutex_unlock(&mutex_cola_susp_ready);
+            log_info(logger, "PID %d: SUSP_READY -> READY", pcb->pid);
+        } else {
+            pthread_mutex_unlock(&mutex_cola_susp_ready);
+            // FIFO - NEW -> READY
+            if (strcmp(algoritmo_largo_plazo, "FIFO") == 0) {
+                pthread_mutex_lock(&mutex_cola_new);
+                if (!list_is_empty(cola_new)) {
+                    t_pcb* pcb_candidato = list_get(cola_new, 0);
+                    
+                    // Consultar a Memoria si hay espacio
+                    t_generico* req = crear_generico(pcb_candidato->pid, pcb_candidato->pc, "0");
+                    if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
+                        destroy_generico(req);
 
-                uint8_t op_code;
-                t_generico* res = recibir_generico(fd_mem, &op_code);
-                if (res) {
-                    // Pedir a Memoria el espacio libre disponible
-                    t_generico* req_free = crear_generico(0, 0, NULL);
-                    if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
-                        destroy_generico(req_free);
+                        uint8_t op_code;
+                        t_generico* res = recibir_generico(fd_mem, &op_code);
+                        if (res) {
+                            // Pedir a Memoria el espacio libre disponible
+                            t_generico* req_free = crear_generico(0, 0, NULL);
+                            if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
+                                destroy_generico(req_free);
 
-                        uint8_t op_free;
-                        t_generico* res_free = recibir_generico(fd_mem, &op_free);
-                        if (res_free) {
-                            int espacio_libre = atoi(res_free->str_generico);
-                            destroy_generico(res_free);
+                                uint8_t op_free;
+                                t_generico* res_free = recibir_generico(fd_mem, &op_free);
+                                if (res_free) {
+                                    int espacio_libre = atoi(res_free->str_generico);
+                                    destroy_generico(res_free);
 
-                            // Si hay suficiente espacio, mover el proceso más chico de NEW a READY
-                            if (pcb_min->tamanio <= espacio_libre) {
-                                list_remove(cola_new, idx_min);
-                                pthread_mutex_lock(&mutex_cola_ready);
-                                list_add(cola_ready, pcb_min);
-                                pthread_mutex_unlock(&mutex_cola_ready);
-                                log_info(logger, "PID %d: NEW -> READY (proceso más chico)", pcb_min->pid);
+                                    // Si hay suficiente espacio, mover el primer proceso de NEW a READY
+                                    if (pcb_candidato->tamanio <= espacio_libre) {
+                                        t_pcb* pcb = list_remove(cola_new, 0);
+                                        pthread_mutex_lock(&mutex_cola_ready);
+                                        list_add(cola_ready, pcb);
+                                        pthread_mutex_unlock(&mutex_cola_ready);
+                                        log_info(logger, "PID %d: NEW -> READY (FIFO)", pcb->pid);
+                                    }
+                                }
                             }
+                            destroy_generico(res);
+                        }
+                    } else {
+                        destroy_generico(req);
+                    }
+                }
+                pthread_mutex_unlock(&mutex_cola_new);
+            }
+            // PMCP - NEW -> READY
+            else if (strcmp(algoritmo_largo_plazo, "PMCP") == 0) {
+                pthread_mutex_lock(&mutex_cola_new);
+                if (!list_is_empty(cola_new)) {
+                    // Buscar el proceso más pequeño en NEW
+                    int idx_min = 0;
+                    t_pcb* pcb_min = list_get(cola_new, 0);
+                    for (int i = 1; i < list_size(cola_new); i++) {
+                        t_pcb* pcb_tmp = list_get(cola_new, i);
+                        if (pcb_tmp->tamanio < pcb_min->tamanio) {
+                            pcb_min = pcb_tmp;
+                            idx_min = i;
                         }
                     }
-                    destroy_generico(res);
+                    
+                    // Consultar a Memoria si hay espacio para el proceso más pequeño
+                    t_generico* req = crear_generico(pcb_min->pid, pcb_min->pc, "0");
+                    if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
+                        destroy_generico(req);
+
+                        uint8_t op_code;
+                        t_generico* res = recibir_generico(fd_mem, &op_code);
+                        if (res) {
+                            // Pedir a Memoria el espacio libre disponible
+                            t_generico* req_free = crear_generico(0, 0, NULL);
+                            if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
+                                destroy_generico(req_free);
+
+                                uint8_t op_free;
+                                t_generico* res_free = recibir_generico(fd_mem, &op_free);
+                                if (res_free) {
+                                    int espacio_libre = atoi(res_free->str_generico);
+                                    destroy_generico(res_free);
+
+                                    // Si hay suficiente espacio, mover el proceso más pequeño de NEW a READY
+                                    if (pcb_min->tamanio <= espacio_libre) {
+                                        t_pcb* pcb = list_remove(cola_new, idx_min);
+                                        pthread_mutex_lock(&mutex_cola_ready);
+                                        list_add(cola_ready, pcb);
+                                        pthread_mutex_unlock(&mutex_cola_ready);
+                                        log_info(logger, "PID %d: NEW -> READY (PMCP)", pcb->pid);
+                                    }
+                                }
+                            }
+                            destroy_generico(res);
+                        }
+                    } else {
+                        destroy_generico(req);
+                    }
                 }
-            } else {
-                destroy_generico(req);
+                pthread_mutex_unlock(&mutex_cola_new);
             }
         }
-        pthread_mutex_unlock(&mutex_cola_new);
 
         // 6b. Aceptar conexiones de CPU y crear hilos
         int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
