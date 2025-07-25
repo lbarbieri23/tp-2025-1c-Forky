@@ -3,6 +3,8 @@
 
 #include <utils/funcionesComunes.h>
 #include <commons/collections/list.h>
+#include <time.h>
+#include <stdbool.h>
 
 
 typedef struct {
@@ -124,6 +126,14 @@ typedef struct {    //Faltan funciones asociadas
     uint32_t tamanio;
     t_list* metricas_estado;
     t_list* metricas_tiempo;
+    
+    // Campos para planificación de corto plazo (no se serializan)
+    double tiempo_estimado;
+    double tiempo_restante;
+    time_t tiempo_inicio_ejecucion;
+    int tiempo_real_anterior;
+    int tiempo_ejecucion_acumulado;
+    bool en_ejecucion;
 } t_pcb;
 
 t_pcb* crear_pcb(uint32_t pid, uint32_t pc);

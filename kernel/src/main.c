@@ -14,8 +14,9 @@
 #include <netdb.h>
 #include <sys/socket.h>
 #include <errno.h>
+#include <stdbool.h>
 
-// Códigos de operación según consigna
+// Códigos de operación
 #define INIT_PROC           5
 #define OP_GET_INSTRUCTIONS 11
 #define OP_DISPATCH         13
@@ -27,6 +28,7 @@
 #define OP_HANDSHAKE        10
 #define OP_IO_GET_WORK      23
 #define OP_IO_DISCONNECT    24 
+#define OP_PREEMPT          25  // Solicitar desalojo de proceso
 
 #define KERNEL_CONFIG_PATH "kernel.config"
 
@@ -38,6 +40,8 @@ typedef struct {
     t_config* config;
     int fd_mem;
 } t_datos_hilo_cpu;
+
+
 
 // Mutexes para proteger las colas compartidas
 pthread_mutex_t mutex_cola_new;
@@ -52,12 +56,30 @@ t_log* logger_global;
 t_config* config_global;
 int fd_mem_global;
 
+// Variables de configuración globales para planificación
+char* algoritmo_corto_plazo_global;
+double alfa_global;
+int estimacion_inicial_global;
+
+// Estructura para rastrear procesos en ejecución por CPU
+typedef struct {
+    int id_cpu;
+    uint32_t pid_ejecutando;  // PID del proceso actualmente ejecutando (0 = libre)
+    t_pcb* pcb_ejecutando;    // Puntero al PCB ejecutando
+    bool cpu_libre;           // Flag para saber si la CPU está libre
+} t_cpu_estado;
+
+// Lista de estados de CPUs y su mutex
+t_list* estados_cpus;
+pthread_mutex_t mutex_estados_cpus;
 
 t_list* cola_new;
 t_list* cola_ready;
 t_list* cola_block;
 t_list* cola_susp_blocked;
 t_list* cola_susp_ready;
+
+
 
 
 //Funcion Handshake para administrar CPUs concurrentes
@@ -161,6 +183,7 @@ void inicializar_mutexes() {
     pthread_mutex_init(&mutex_cola_susp_ready, NULL);
     pthread_mutex_init(&mutex_lista_bloqueos, NULL);
     pthread_mutex_init(&mutex_dispositivos_io, NULL);
+    pthread_mutex_init(&mutex_estados_cpus, NULL);
 }
 
 // Función para destruir todos los mutexes
@@ -172,6 +195,7 @@ void destruir_mutexes() {
     pthread_mutex_destroy(&mutex_cola_susp_ready);
     pthread_mutex_destroy(&mutex_lista_bloqueos);
     pthread_mutex_destroy(&mutex_dispositivos_io);
+    pthread_mutex_destroy(&mutex_estados_cpus);
 }
 
 // Función para crear la estructura de datos del hilo
@@ -231,6 +255,9 @@ void* atender_cpu(void* arg) {
             // Extraer tamaño del string_generico
             new_pcb->tamanio = atoi(cpu_gen->str_generico);
             
+            // Inicializar campos de planificación
+            inicializar_planificacion_pcb(new_pcb, estimacion_inicial_global);
+            
             // Acceso seguro a cola_new
             pthread_mutex_lock(&mutex_cola_new);
             list_add(cola_new, new_pcb);
@@ -242,20 +269,43 @@ void* atender_cpu(void* arg) {
             // Despacho de PCB a CPU
             pthread_mutex_lock(&mutex_cola_ready);
             if (!list_is_empty(cola_ready)) {
-                t_pcb* pcb = list_remove(cola_ready, 0);
-                pthread_mutex_unlock(&mutex_cola_ready);
-                
-                t_generico* dispatch_gen = crear_generico(pcb->pid, pcb->pc, "0");
-                if (enviar_generico(datos->fd_cpu, OP_DISPATCH, dispatch_gen) < 0) {
-                    log_error(datos->logger, "Fallo al enviar PCB a CPU %d (dispatch) para PID %d", datos->id_cpu, pcb->pid);
+                // Seleccionar PCB según algoritmo de planificación
+                int indice_seleccionado = seleccionar_pcb_por_algoritmo(cola_ready);
+                if (indice_seleccionado >= 0) {
+                    t_pcb* pcb = list_remove(cola_ready, indice_seleccionado);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                    
+                    // Marcar tiempo de inicio de ejecución y CPU ocupada
+                    pcb->tiempo_inicio_ejecucion = time(NULL);
+                    pcb->en_ejecucion = true;
+                    marcar_cpu_ocupada(datos->id_cpu, pcb->pid, pcb);
+                    
+                    t_generico* dispatch_gen = crear_generico(pcb->pid, pcb->pc, "0");
+                    if (enviar_generico(datos->fd_cpu, OP_DISPATCH, dispatch_gen) < 0) {
+                        log_error(datos->logger, "Fallo al enviar PCB a CPU %d (dispatch) para PID %d", datos->id_cpu, pcb->pid);
+                        destroy_generico(dispatch_gen);
+                        marcar_cpu_libre(datos->id_cpu);
+                        free(pcb);
+                        destroy_generico(cpu_gen);
+                        continue;
+                    }
                     destroy_generico(dispatch_gen);
+                    
+                    // Logging con información de planificación
+                    if (strcmp(algoritmo_corto_plazo_global, "SRT") == 0) {
+                        log_info(datos->logger, "PID %d: READY -> EXEC (CPU %d, %s, tiempo restante: %.2f)", 
+                                 pcb->pid, datos->id_cpu, algoritmo_corto_plazo_global, pcb->tiempo_restante);
+                    } else if (strcmp(algoritmo_corto_plazo_global, "SJF") == 0) {
+                        log_info(datos->logger, "PID %d: READY -> EXEC (CPU %d, %s, tiempo estimado: %.2f)", 
+                                 pcb->pid, datos->id_cpu, algoritmo_corto_plazo_global, pcb->tiempo_estimado);
+                    } else {
+                        log_info(datos->logger, "PID %d: READY -> EXEC (CPU %d, %s)", 
+                                 pcb->pid, datos->id_cpu, algoritmo_corto_plazo_global);
+                    }
                     free(pcb);
-                    destroy_generico(cpu_gen);
-                    continue;
+                } else {
+                    pthread_mutex_unlock(&mutex_cola_ready);
                 }
-                destroy_generico(dispatch_gen);
-                log_info(datos->logger, "PID %d: READY -> EXEC (CPU %d)", pcb->pid, datos->id_cpu);
-                free(pcb);
             } else {
                 pthread_mutex_unlock(&mutex_cola_ready);
                 log_info(datos->logger, "CPU %d solicitó dispatch pero no hay procesos en READY", datos->id_cpu);
@@ -265,6 +315,9 @@ void* atender_cpu(void* arg) {
             // Finalización de proceso
             uint32_t pid_exit = cpu_gen->data1;
             t_pcb* pcb = NULL;
+            
+            // Marcar CPU como libre
+            marcar_cpu_libre(datos->id_cpu);
             
             // Buscar y eliminar el PCB de todas las colas posibles (con acceso sincronizado)
             pid_buscado = pid_exit;
@@ -315,8 +368,14 @@ void* atender_cpu(void* arg) {
             }
             destroy_generico(gen_exit);
             
-            // Liberar recursos del PCB
+            // Actualizar estimaciones en el PCB antes de liberarlo
             if (pcb) {
+                actualizar_tiempo_ejecucion(pcb);
+                actualizar_estimacion(pcb, alfa_global);
+                log_info(datos->logger, "PID %d: Estimación actualizada - Tiempo real: %d, Nueva estimación: %.2f", 
+                         pid_exit, pcb->tiempo_ejecucion_acumulado, pcb->tiempo_estimado);
+                
+                // Liberar recursos del PCB
                 if (pcb->metricas_estado) list_destroy_and_destroy_elements(pcb->metricas_estado, free);
                 if (pcb->metricas_tiempo) list_destroy_and_destroy_elements(pcb->metricas_tiempo, free);
                 free(pcb);
@@ -362,6 +421,245 @@ pthread_t crear_hilo_cpu(int fd_cpu, int id_cpu, t_log* logger, t_config* config
     log_info(logger, "Hilo creado exitosamente para CPU %d", id_cpu);
     
     return hilo_cpu;
+}
+
+// ===== FUNCIONES AUXILIARES PARA MANEJO DE ESTADOS DE CPU =====
+
+// Crear estado inicial para una CPU
+t_cpu_estado* crear_estado_cpu(int id_cpu) {
+    t_cpu_estado* estado = malloc(sizeof(t_cpu_estado));
+    if (!estado) return NULL;
+    
+    estado->id_cpu = id_cpu;
+    estado->pid_ejecutando = 0;
+    estado->pcb_ejecutando = NULL;
+    estado->cpu_libre = true;
+    
+    return estado;
+}
+
+// Buscar estado de CPU por ID
+t_cpu_estado* buscar_estado_cpu(int id_cpu) {
+    pthread_mutex_lock(&mutex_estados_cpus);
+    for (int i = 0; i < list_size(estados_cpus); i++) {
+        t_cpu_estado* estado = list_get(estados_cpus, i);
+        if (estado->id_cpu == id_cpu) {
+            pthread_mutex_unlock(&mutex_estados_cpus);
+            return estado;
+        }
+    }
+    pthread_mutex_unlock(&mutex_estados_cpus);
+    return NULL;
+}
+
+// Marcar CPU como ocupada
+void marcar_cpu_ocupada(int id_cpu, uint32_t pid, t_pcb* pcb) {
+    t_cpu_estado* estado = buscar_estado_cpu(id_cpu);
+    if (estado) {
+        pthread_mutex_lock(&mutex_estados_cpus);
+        estado->pid_ejecutando = pid;
+        estado->pcb_ejecutando = pcb;
+        estado->cpu_libre = false;
+        pthread_mutex_unlock(&mutex_estados_cpus);
+        log_info(logger_global, "CPU %d marcada como ocupada por PID %d", id_cpu, pid);
+    }
+}
+
+// Marcar CPU como libre
+void marcar_cpu_libre(int id_cpu) {
+    t_cpu_estado* estado = buscar_estado_cpu(id_cpu);
+    if (estado) {
+        pthread_mutex_lock(&mutex_estados_cpus);
+        uint32_t pid_anterior = estado->pid_ejecutando;
+        estado->pid_ejecutando = 0;
+        estado->pcb_ejecutando = NULL;
+        estado->cpu_libre = true;
+        pthread_mutex_unlock(&mutex_estados_cpus);
+        log_info(logger_global, "CPU %d liberada (anteriormente PID %d)", id_cpu, pid_anterior);
+    }
+}
+
+// Registrar nueva CPU en el sistema
+void registrar_cpu(int id_cpu) {
+    t_cpu_estado* estado = crear_estado_cpu(id_cpu);
+    if (estado) {
+        pthread_mutex_lock(&mutex_estados_cpus);
+        list_add(estados_cpus, estado);
+        pthread_mutex_unlock(&mutex_estados_cpus);
+        log_info(logger_global, "CPU %d registrada en el sistema", id_cpu);
+    }
+}
+
+// ===== FUNCIONES AUXILIARES PARA PLANIFICACIÓN =====
+
+// Inicializar campos de planificación en un PCB
+void inicializar_planificacion_pcb(t_pcb* pcb, int estimacion_inicial) {
+    pcb->tiempo_estimado = (double)estimacion_inicial;
+    pcb->tiempo_restante = (double)estimacion_inicial;
+    pcb->tiempo_inicio_ejecucion = 0;
+    pcb->tiempo_real_anterior = 0;
+    pcb->tiempo_ejecucion_acumulado = 0;
+    pcb->en_ejecucion = false;
+}
+
+// Buscar PCB por PID en todas las colas (función auxiliar)
+t_pcb* buscar_pcb_por_pid(uint32_t pid) {
+    t_pcb* pcb = NULL;
+    
+    // Buscar en cola_ready
+    pthread_mutex_lock(&mutex_cola_ready);
+    for (int i = 0; i < list_size(cola_ready); i++) {
+        t_pcb* pcb_temp = list_get(cola_ready, i);
+        if (pcb_temp->pid == pid) {
+            pcb = pcb_temp;
+            pthread_mutex_unlock(&mutex_cola_ready);
+            return pcb;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
+    
+    // Buscar en cola_block
+    pthread_mutex_lock(&mutex_cola_block);
+    for (int i = 0; i < list_size(cola_block); i++) {
+        t_pcb* pcb_temp = list_get(cola_block, i);
+        if (pcb_temp->pid == pid) {
+            pcb = pcb_temp;
+            pthread_mutex_unlock(&mutex_cola_block);
+            return pcb;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cola_block);
+    
+    // Buscar en otras colas si es necesario
+    // Para I/O, el proceso podría estar en cualquier estado
+    return NULL;
+}
+
+// Actualizar tiempo de ejecución cuando el proceso deja de ejecutar
+void actualizar_tiempo_ejecucion(t_pcb* pcb) {
+    if (pcb->en_ejecucion && pcb->tiempo_inicio_ejecucion > 0) {
+        time_t tiempo_actual = time(NULL);
+        int tiempo_ejecutado = (int)difftime(tiempo_actual, pcb->tiempo_inicio_ejecucion);
+        pcb->tiempo_ejecucion_acumulado += tiempo_ejecutado;
+        
+        // Para SRT, actualizar tiempo restante
+        if (strcmp(algoritmo_corto_plazo_global, "SRT") == 0) {
+            pcb->tiempo_restante -= tiempo_ejecutado;
+            if (pcb->tiempo_restante < 0) pcb->tiempo_restante = 0;
+        }
+        
+        pcb->en_ejecucion = false;
+        pcb->tiempo_inicio_ejecucion = 0;
+    }
+}
+
+// Actualizar estimación usando fórmula exponencial (cuando el proceso termina)
+void actualizar_estimacion(t_pcb* pcb, double alfa) {
+    if (pcb->tiempo_ejecucion_acumulado > 0) {
+        pcb->tiempo_estimado = alfa * pcb->tiempo_ejecucion_acumulado + (1.0 - alfa) * pcb->tiempo_estimado;
+        pcb->tiempo_restante = pcb->tiempo_estimado;
+        pcb->tiempo_real_anterior = pcb->tiempo_ejecucion_acumulado;
+    }
+}
+
+
+
+// Seleccionar PCB según algoritmo de planificación de corto plazo
+int seleccionar_pcb_por_algoritmo(t_list* cola_ready) {
+    if (list_is_empty(cola_ready)) return -1;
+    
+    if (strcmp(algoritmo_corto_plazo_global, "FIFO") == 0) {
+        return 0; // Siempre el primero
+    }
+    else if (strcmp(algoritmo_corto_plazo_global, "SJF") == 0 || 
+             strcmp(algoritmo_corto_plazo_global, "SRT") == 0) {
+        // Buscar el proceso con menor tiempo estimado (SJF) o tiempo restante (SRT)
+        int indice_min = 0;
+        double tiempo_min = -1;
+        
+        for (int i = 0; i < list_size(cola_ready); i++) {
+            t_pcb* pcb = list_get(cola_ready, i);
+            double tiempo_comparar;
+            if (strcmp(algoritmo_corto_plazo_global, "SJF") == 0) {
+                tiempo_comparar = pcb->tiempo_estimado;
+            } else { // SRT
+                tiempo_comparar = pcb->tiempo_restante;
+            }
+            
+            if (tiempo_min < 0 || tiempo_comparar < tiempo_min) {
+                tiempo_min = tiempo_comparar;
+                indice_min = i;
+            }
+        }
+        return indice_min;
+    }
+    
+    return 0; // Default FIFO
+}
+
+// Verificar si hay que hacer preemption (solo para SRT)
+void verificar_preemption_srt() {
+    if (strcmp(algoritmo_corto_plazo_global, "SRT") != 0) return;
+    
+    pthread_mutex_lock(&mutex_cola_ready);
+    if (list_is_empty(cola_ready)) {
+        pthread_mutex_unlock(&mutex_cola_ready);
+        return;
+    }
+    
+    // Encontrar el proceso con menor tiempo restante en READY
+    t_pcb* mejor_candidato = NULL;
+    double menor_tiempo_ready = -1;
+    
+    for (int i = 0; i < list_size(cola_ready); i++) {
+        t_pcb* pcb = list_get(cola_ready, i);
+        if (menor_tiempo_ready < 0 || pcb->tiempo_restante < menor_tiempo_ready) {
+            menor_tiempo_ready = pcb->tiempo_restante;
+            mejor_candidato = pcb;
+        }
+    }
+    pthread_mutex_unlock(&mutex_cola_ready);
+    
+    if (!mejor_candidato) return;
+    
+    // Verificar si alguna CPU está ejecutando un proceso con mayor tiempo restante
+    pthread_mutex_lock(&mutex_estados_cpus);
+    for (int i = 0; i < list_size(estados_cpus); i++) {
+        t_cpu_estado* estado = list_get(estados_cpus, i);
+        
+        if (!estado->cpu_libre && estado->pcb_ejecutando) {
+            // Actualizar tiempo restante del proceso ejecutando
+            actualizar_tiempo_ejecucion(estado->pcb_ejecutando);
+            
+            // ¿El proceso en READY tiene menor tiempo restante?
+            if (mejor_candidato->tiempo_restante < estado->pcb_ejecutando->tiempo_restante) {
+                // ¡PREEMPTION NECESARIA!
+                log_info(logger_global, "PREEMPTION: PID %d (tiempo restante: %.2f) desaloja a PID %d (tiempo restante: %.2f) en CPU %d",
+                         mejor_candidato->pid, mejor_candidato->tiempo_restante,
+                         estado->pid_ejecutando, estado->pcb_ejecutando->tiempo_restante,
+                         estado->id_cpu);
+                
+                // Enviar solicitud de desalojo a Memoria
+                t_generico* preempt_req = crear_generico(estado->pid_ejecutando, 0, "PREEMPT");
+                if (enviar_generico(fd_mem_global, OP_PREEMPT, preempt_req) >= 0) {
+                    log_info(logger_global, "Solicitud de desalojo enviada a Memoria para PID %d", estado->pid_ejecutando);
+                    
+                    // Mover el proceso desalojado de vuelta a READY
+                    pthread_mutex_lock(&mutex_cola_ready);
+                    list_add(cola_ready, estado->pcb_ejecutando);
+                    pthread_mutex_unlock(&mutex_cola_ready);
+                    
+                    // Marcar CPU como libre
+                    marcar_cpu_libre(estado->id_cpu);
+                    
+                } else {
+                    log_error(logger_global, "Error al enviar solicitud de desalojo a Memoria para PID %d", estado->pid_ejecutando);
+                }
+                destroy_generico(preempt_req);
+            }
+        }
+    }
+    pthread_mutex_unlock(&mutex_estados_cpus);
 }
 
 // ===== FUNCIONES AUXILIARES PARA DISPOSITIVOS I/O =====
@@ -427,8 +725,12 @@ int main(int argc, char* argv[]) {
     free(cwd);  
     TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
 // Leer algoritmos de planificador
-    char* algoritmo_corto   = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
-    char* algoritmo_ingreso = config_get_string_value(config, "ALGORITMO_INGRESO_A_READY");
+    char* algoritmo_corto_plazo = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
+    char* algoritmo_largo_plazo = config_get_string_value(config, "ALGORITMO_LARGO_PLAZO");
+    
+// Leer parámetros para estimación de tiempos
+    double alfa = config_get_double_value(config, "ALFA");
+    int estimacion_inicial = config_get_int_value(config, "ESTIMACION_INICIAL");
 
 // 2. Inicializar logger
     t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
@@ -453,6 +755,8 @@ int main(int argc, char* argv[]) {
     if (!lista_bloqueos) { log_error(logger, "Fallo al crear lista_bloqueos"); exit(EXIT_FAILURE); }
     dispositivos_io = list_create();
     if (!dispositivos_io) { log_error(logger, "Fallo al crear dispositivos_io"); exit(EXIT_FAILURE); }
+    estados_cpus = list_create();
+    if (!estados_cpus) { log_error(logger, "Fallo al crear estados_cpus"); exit(EXIT_FAILURE); }
 
 // 5. Conexiones iniciales
     char* ip = config_get_string_value(config, "IP");
@@ -477,6 +781,9 @@ int main(int argc, char* argv[]) {
     logger_global = logger;
     config_global = config;
     fd_mem_global = fd_mem;
+    algoritmo_corto_plazo_global = algoritmo_corto_plazo;
+    alfa_global = alfa;
+    estimacion_inicial_global = estimacion_inicial;
 
     // Servidor para CPU (dispatch)
     int puerto_cpu = config_get_int_value(config, "PUERTOCPU1");
@@ -511,75 +818,127 @@ int main(int argc, char* argv[]) {
 
     free(ip);
 
-// 6. Bucle principal: planificación y atención de eventos
+// 6. Bucle principal: Planificación y atención de I/O
     while (1) {
-        // 6a. Planificación de largo plazo: SUSP_READY -> READY (prioridad) y luego NEW -> READY (proceso más chico primero)
-        // Si hay procesos en SUSP_READY, siempre priorizarlos para pasar a READY
+        // 6a. Planificación de largo plazo
+        // SUSP_READY -> READY (FIFO con prioridad absoluta sobre NEW)
         pthread_mutex_lock(&mutex_cola_susp_ready);
-        pthread_mutex_lock(&mutex_cola_ready);
         if (!list_is_empty(cola_susp_ready)) {
             t_pcb* pcb = list_remove(cola_susp_ready, 0);
+            pthread_mutex_lock(&mutex_cola_ready);
             list_add(cola_ready, pcb);
-            log_info(logger, "PID %d: SUSP_READY -> READY (prioridad)", pcb->pid);
-        }
-        pthread_mutex_unlock(&mutex_cola_ready);
-        pthread_mutex_unlock(&mutex_cola_susp_ready);
-        
-        // Si no hay procesos en SUSP_READY, verificar NEW
-        pthread_mutex_lock(&mutex_cola_new);
-        if (!list_is_empty(cola_new)) {
-            // Buscar el proceso más chico en NEW (menor tamaño de memoria)
-            int idx_min = 0;
-            t_pcb* pcb_min = list_get(cola_new, 0);
-            for (int i = 1; i < list_size(cola_new); i++) {
-                t_pcb* pcb_tmp = list_get(cola_new, i);
-                if (pcb_tmp->tamanio < pcb_min->tamanio) {
-                    pcb_min = pcb_tmp;
-                    idx_min = i;
-                }
-            }
-            
-            // Consultar a Memoria si hay espacio para el proceso más chico
-            t_generico* req = crear_generico(pcb_min->pid, pcb_min->pc, "0");
-            if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
-                destroy_generico(req);
+            pthread_mutex_unlock(&mutex_cola_ready);
+            pthread_mutex_unlock(&mutex_cola_susp_ready);
+            log_info(logger, "PID %d: SUSP_READY -> READY", pcb->pid);
+        } else {
+            pthread_mutex_unlock(&mutex_cola_susp_ready);
+            // FIFO - NEW -> READY
+            if (strcmp(algoritmo_largo_plazo, "FIFO") == 0) {
+                pthread_mutex_lock(&mutex_cola_new);
+                if (!list_is_empty(cola_new)) {
+                    t_pcb* pcb_candidato = list_get(cola_new, 0);
+                    
+                    // Consultar a Memoria si hay espacio
+                    t_generico* req = crear_generico(pcb_candidato->pid, pcb_candidato->pc, "0");
+                    if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
+                        destroy_generico(req);
 
-                uint8_t op_code;
-                t_generico* res = recibir_generico(fd_mem, &op_code);
-                if (res) {
-                    // Pedir a Memoria el espacio libre disponible
-                    t_generico* req_free = crear_generico(0, 0, NULL);
-                    if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
-                        destroy_generico(req_free);
+                        uint8_t op_code;
+                        t_generico* res = recibir_generico(fd_mem, &op_code);
+                        if (res) {
+                            // Pedir a Memoria el espacio libre disponible
+                            t_generico* req_free = crear_generico(0, 0, NULL);
+                            if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
+                                destroy_generico(req_free);
 
-                        uint8_t op_free;
-                        t_generico* res_free = recibir_generico(fd_mem, &op_free);
-                        if (res_free) {
-                            int espacio_libre = atoi(res_free->str_generico);
-                            destroy_generico(res_free);
+                                uint8_t op_free;
+                                t_generico* res_free = recibir_generico(fd_mem, &op_free);
+                                if (res_free) {
+                                    int espacio_libre = atoi(res_free->str_generico);
+                                    destroy_generico(res_free);
 
-                            // Si hay suficiente espacio, mover el proceso más chico de NEW a READY
-                            if (pcb_min->tamanio <= espacio_libre) {
-                                list_remove(cola_new, idx_min);
-                                pthread_mutex_lock(&mutex_cola_ready);
-                                list_add(cola_ready, pcb_min);
-                                pthread_mutex_unlock(&mutex_cola_ready);
-                                log_info(logger, "PID %d: NEW -> READY (proceso más chico)", pcb_min->pid);
+                                    // Si hay suficiente espacio, mover el primer proceso de NEW a READY
+                                    if (pcb_candidato->tamanio <= espacio_libre) {
+                                        t_pcb* pcb = list_remove(cola_new, 0);
+                                        pthread_mutex_lock(&mutex_cola_ready);
+                                        list_add(cola_ready, pcb);
+                                        pthread_mutex_unlock(&mutex_cola_ready);
+                                        log_info(logger, "PID %d: NEW -> READY (FIFO)", pcb->pid);
+                                    }
+                                }
                             }
+                            destroy_generico(res);
+                        }
+                    } else {
+                        destroy_generico(req);
+                    }
+                }
+                pthread_mutex_unlock(&mutex_cola_new);
+            }
+            // PMCP - NEW -> READY
+            else if (strcmp(algoritmo_largo_plazo, "PMCP") == 0) {
+                pthread_mutex_lock(&mutex_cola_new);
+                if (!list_is_empty(cola_new)) {
+                    // Buscar el proceso más pequeño en NEW
+                    int idx_min = 0;
+                    t_pcb* pcb_min = list_get(cola_new, 0);
+                    for (int i = 1; i < list_size(cola_new); i++) {
+                        t_pcb* pcb_tmp = list_get(cola_new, i);
+                        if (pcb_tmp->tamanio < pcb_min->tamanio) {
+                            pcb_min = pcb_tmp;
+                            idx_min = i;
                         }
                     }
-                    destroy_generico(res);
+                    
+                    // Consultar a Memoria si hay espacio para el proceso más pequeño
+                    t_generico* req = crear_generico(pcb_min->pid, pcb_min->pc, "0");
+                    if (enviar_generico(fd_mem, OP_GET_INSTRUCTIONS, req) >= 0) {
+                        destroy_generico(req);
+
+                        uint8_t op_code;
+                        t_generico* res = recibir_generico(fd_mem, &op_code);
+                        if (res) {
+                            // Pedir a Memoria el espacio libre disponible
+                            t_generico* req_free = crear_generico(0, 0, NULL);
+                            if (enviar_generico(fd_mem, OP_GET_FREE_SPACE, req_free) >= 0) {
+                                destroy_generico(req_free);
+
+                                uint8_t op_free;
+                                t_generico* res_free = recibir_generico(fd_mem, &op_free);
+                                if (res_free) {
+                                    int espacio_libre = atoi(res_free->str_generico);
+                                    destroy_generico(res_free);
+
+                                    // Si hay suficiente espacio, mover el proceso más pequeño de NEW a READY
+                                    if (pcb_min->tamanio <= espacio_libre) {
+                                        t_pcb* pcb = list_remove(cola_new, idx_min);
+                                        pthread_mutex_lock(&mutex_cola_ready);
+                                        list_add(cola_ready, pcb);
+                                        pthread_mutex_unlock(&mutex_cola_ready);
+                                        log_info(logger, "PID %d: NEW -> READY (PMCP)", pcb->pid);
+                                    }
+                                }
+                            }
+                            destroy_generico(res);
+                        }
+                    } else {
+                        destroy_generico(req);
+                    }
                 }
-            } else {
-                destroy_generico(req);
+                pthread_mutex_unlock(&mutex_cola_new);
             }
         }
-        pthread_mutex_unlock(&mutex_cola_new);
+
+        // 6a2. Verificar preemption para SRT
+        verificar_preemption_srt();
 
         // 6b. Aceptar conexiones de CPU y crear hilos
         int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
         printf("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
         if (sock_cpu >= 0) {
+            // Registrar CPU en el sistema para tracking
+            registrar_cpu(id_cpu);
+            
             // Crear hilo para manejar esta CPU
             pthread_t hilo_cpu = crear_hilo_cpu(sock_cpu, id_cpu, logger, config, fd_mem);
             if (hilo_cpu == 0) {
@@ -636,6 +995,14 @@ int main(int argc, char* argv[]) {
                             log_info(logger, "PID %d: READY -> EXIT (dispositivo I/O inexistente)", pid);
                         }
                     } else {
+                        // Buscar el PCB que se va a bloquear para actualizar su tiempo
+                        t_pcb* pcb_ejecutando = buscar_pcb_por_pid(pid);
+                        if (pcb_ejecutando) {
+                            actualizar_tiempo_ejecucion(pcb_ejecutando);
+                            log_info(logger, "PID %d: Tiempo ejecución actualizado antes de I/O - Acumulado: %d, Restante: %.2f", 
+                                     pid, pcb_ejecutando->tiempo_ejecucion_acumulado, pcb_ejecutando->tiempo_restante);
+                        }
+                        
                         // Dispositivo existe -> agregar proceso a cola de espera del dispositivo
                         t_pcb* pcb = malloc(sizeof(t_pcb));
                         if (pcb) {
@@ -811,6 +1178,25 @@ int main(int argc, char* argv[]) {
                         log_info(logger, "Dispositivo I/O '%s' removido del sistema", nombre_dispositivo);
                     }
                 }
+                else if (op_code == OP_PREEMPT) {
+                    // Solicitud de preempción de proceso
+                    uint32_t pid_preempt = io_gen->data1;
+                    t_pcb* pcb_preempt = buscar_pcb_por_pid(pid_preempt);
+
+                    if (pcb_preempt) {
+                        log_info(logger, "PID %d: Solicitud de preempción recibida", pid_preempt);
+                        // Notificar a Memoria que el proceso debe ser preemptado
+                        t_generico* preempt_gen = crear_generico(pid_preempt, 0, "");
+                        if (enviar_generico(fd_mem, OP_PREEMPT, preempt_gen) < 0) {
+                            log_error(logger, "Fallo al notificar preempción a Memoria para PID %d", pid_preempt);
+                        } else {
+                            log_info(logger, "Notificada preempción a Memoria para PID %d", pid_preempt);
+                        }
+                        destroy_generico(preempt_gen);
+                    } else {
+                        log_warning(logger, "Solicitud de preempción para PID %d no encontrada", pid_preempt);
+                    }
+                }
                 destroy_generico(io_gen);
                 
                 // Solo cerrar socket si no fue un handshake exitoso
@@ -841,6 +1227,15 @@ int main(int argc, char* argv[]) {
     list_destroy_and_destroy_elements(cola_susp_blocked, free);
     list_destroy_and_destroy_elements(cola_susp_ready, free);
     list_destroy_and_destroy_elements(lista_bloqueos, free);
+    
+    // Limpiar estados de CPUs
+    pthread_mutex_lock(&mutex_estados_cpus);
+    while (!list_is_empty(estados_cpus)) {
+        t_cpu_estado* estado = list_remove(estados_cpus, 0);
+        free(estado);
+    }
+    list_destroy(estados_cpus);
+    pthread_mutex_unlock(&mutex_estados_cpus);
     
     // Limpiar dispositivos I/O
     pthread_mutex_lock(&mutex_dispositivos_io);
