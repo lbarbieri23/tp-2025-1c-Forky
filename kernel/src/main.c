@@ -770,7 +770,6 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar a Memoria en puerto %d", puerto_mem);
         free(puerto_mem_str);
         destruir_mutexes();
-        log_destroy(logger);
         config_destroy(config);
         exit(EXIT_FAILURE);
     }
@@ -792,11 +791,9 @@ int main(int argc, char* argv[]) {
     int server_cpu = crearServidor(cpu_port_str);
     if (server_cpu < 0) {
         log_error(logger, "No se pudo abrir el servidor de CPU en puerto %d", puerto_cpu);
-        free(cpu_port_str);
-        destruir_mutexes();
-        log_destroy(logger);
-        config_destroy(config);
-        exit(EXIT_FAILURE);
+        //free(cpu_port_str);
+        //destruir_mutexes();
+        //exit(EXIT_FAILURE);
     }
     log_info(logger, "Servidor Dispatch en puerto %d (fd %d)", puerto_cpu, server_cpu);
     free(cpu_port_str);
@@ -807,11 +804,10 @@ int main(int argc, char* argv[]) {
     int server_io = crearServidor(io1_port_str);
     if (server_io < 0) {
         log_error(logger, "No se pudo abrir el servidor de I/O en puerto %d", puerto_io1);
-        free(io1_port_str);
-        destruir_mutexes();
-        log_destroy(logger);
-        config_destroy(config);
-        exit(EXIT_FAILURE);
+        //free(io1_port_str);
+        //destruir_mutexes();
+        //config_destroy(config);
+        //exit(EXIT_FAILURE);
     }
     log_info(logger, "Servidor I/O en puerto %d (fd %d)", puerto_io1, server_io);
     free(io1_port_str);
