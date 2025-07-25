@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
     logger = log_create("io.log", "IO", true, log_level);
     log_info(logger, "Iniciando interfaz IO: %s", nombre_interfaz);
     
-    char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");   //Iniciar conexión-cliente con Kernel
+    char* puertoDeKernel = config_get_string_value(config, "PUERTO_KERNEL");   //Iniciar conexión-cliente con Kernel
     printf("Abriendo puerto %s\n", puertoDeKernel);
     char* ip = config_get_string_value(config, "IP_KERNEL");
     // Crear socket y conectar (sin handshake automático)
@@ -63,17 +63,17 @@ int main(int argc, char* argv[]) {
 
     err = connect(conexionKernel, server_info->ai_addr, server_info->ai_addrlen);
     freeaddrinfo(server_info);
-
+    printf("Conexión Kernel: %d\n err: %d\n", conexionKernel, err);
+    printf("ip: %s\n puerto: %s\n", ip, puertoDeKernel);
     if (err == -1) {
         log_error(logger, "IO: no se pudo conectar al Kernel");
         return EXIT_FAILURE;
     }
 
     // Handshake enviando el nombre de la interfaz
-    t_generico* handshake_msg = crear_generico(0, 0, nombre_interfaz);
-    enviar_generico(conexionKernel, OP_HANDSHAKE, handshake_msg);
-    destroy_generico(handshake_msg);
-    close(conexionKernel); // Cerrar conexión inicial después del handshake
+    char handshake[10];
+    strcpy(handshake, nombre_interfaz);
+    send(conexionKernel, handshake, sizeof("DISCO"), 0);
 
     log_info(logger, "IO: handshake completado, interfaz '%s' registrada", nombre_interfaz);
 
