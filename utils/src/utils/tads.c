@@ -267,6 +267,15 @@ t_pcb* crear_pcb(uint32_t pid, uint32_t pc) {
     pcb->tamanio = 0;
     pcb->metricas_estado = list_create();
     pcb->metricas_tiempo = list_create();
+    
+    // Inicializar campos de planificación
+    pcb->tiempo_estimado = 0.0;
+    pcb->tiempo_restante = 0.0;
+    pcb->tiempo_inicio_ejecucion = 0;
+    pcb->tiempo_real_anterior = 0;
+    pcb->tiempo_ejecucion_acumulado = 0;
+    pcb->en_ejecucion = false;
+    
     return pcb;
 }
 
@@ -286,6 +295,7 @@ t_buffer* serializar_pcb(t_pcb *pcb){
     );
     buffer_add_uint32(buffer, pcb->pid); //Añadir pid
     buffer_add_uint32(buffer, pcb->pc); //Añadir pc
+    buffer_add_uint32(buffer, pcb->tamanio); //Añadir tamanio
     return buffer;
 }
 
