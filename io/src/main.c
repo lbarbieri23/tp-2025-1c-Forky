@@ -25,7 +25,7 @@ int main(int argc, char* argv[]) {
     char* nombre_interfaz;
     if (argc != 2) {
         printf("Uso: %s [nombre_interfaz]\n", argv[0]);
-        nombre_interfaz = "prueba";
+        nombre_interfaz = "DISCO";
         //return EXIT_FAILURE;
     }else{
         nombre_interfaz = argv[1];
@@ -39,10 +39,11 @@ int main(int argc, char* argv[]) {
     string_append(&path, "/io.config");
 	config = config_create(path);
     free(path);
-
-    logger = log_create("io.log", "IO", true, LOG_LEVEL_INFO);
+    
+    t_log_level log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
+    logger = log_create("io.log", "IO", true, log_level);
     log_info(logger, "Iniciando interfaz IO: %s", nombre_interfaz);
-
+    
     char* puertoDeKernel = config_get_string_value(config, "PUERTODEKERNEL");   //Iniciar conexión-cliente con Kernel
     printf("Abriendo puerto %s\n", puertoDeKernel);
     char* ip = config_get_string_value(config, "IP_KERNEL");
@@ -79,7 +80,7 @@ int main(int argc, char* argv[]) {
     //Bucle de polling para solicitar trabajo del Kernel
     while (1) {
         // 1) Solicitar trabajo al Kernel
-        int conexionKernel_work = conectarAServidor(puertoDeKernel, ip_ker);
+        int conexionKernel_work = conectarAServidor(puertoDeKernel, ip);
         if (conexionKernel_work < 0) {
             log_error(logger, "No se pudo conectar al Kernel para solicitar trabajo");
             sleep(1);
@@ -118,7 +119,7 @@ int main(int argc, char* argv[]) {
             log_info(logger, "## PID: %d - Fin de IO", pid);
             
             // 3) Notificar completación al Kernel
-            int conexionKernel_complete = conectarAServidor(puertoDeKernel);
+            int conexionKernel_complete = conectarAServidor(puertoDeKernel, ip);
             if (conexionKernel_complete >= 0) {
                 t_generico* completado = crear_generico(pid, 0, nombre_interfaz);
                 if (enviar_generico(conexionKernel_complete, OP_IO_COMPLETE, completado) < 0) {
@@ -138,7 +139,7 @@ int main(int argc, char* argv[]) {
 
     //Cierre (no alcanzado normalmente)
     // Enviar desconexión si fuera necesario
-    int conexionKernel_disconnect = conectarAServidor(puertoDeKernel);
+    int conexionKernel_disconnect = conectarAServidor(puertoDeKernel, ip);
     if (conexionKernel_disconnect >= 0) {
         t_generico* disconnect_msg = crear_generico(0, 0, nombre_interfaz);
         enviar_generico(conexionKernel_disconnect, OP_IO_DISCONNECT, disconnect_msg);

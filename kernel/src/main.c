@@ -114,7 +114,6 @@ int aceptarClienteConHandshake(int fd_escucha, int* id_cpu) {
     return fd_conexion;
 }
 
-
 // Estructura auxiliar para manejar tiempo de bloqueo
 typedef struct {
     t_pcb* pcb;
@@ -173,6 +172,33 @@ t_list* mover_a_susp_blocked(t_list* cola_block, t_list* cola_susp_blocked, t_li
 }
 
 // ===== FUNCIONES AUXILIARES PARA MANEJO DE HILOS =====
+
+//Funcion Handshake para administrar IOs
+int conexionesIO[4];
+void* aceptarIOs(void* arg){
+    int fd = *(int*)arg;
+    int counter = 0;
+    while (counter <= 4){
+        int fd_conexion = accept(fd, NULL, NULL);
+        char handshake[10];
+        int32_t resultOk = 0;
+        int32_t resultError = -1;
+        int bytes = recv(fd_conexion, handshake, sizeof("DISCO"), MSG_WAITALL);
+
+        if (bytes == -1) {
+            send(fd_conexion, &resultError, sizeof(int32_t), 0);
+            printf("Error al enviar el handshake\n");
+            close(fd_conexion);
+        }else{
+            bytes = send(fd_conexion, &resultOk, sizeof(int32_t), 0);
+            pthread_mutex_lock(&mutex_dispositivos_io);
+            list_add(dispositivos_io, handshake);
+            conexionesIO[counter] = fd_conexion;
+            pthread_mutex_unlock(&mutex_dispositivos_io);
+        }
+        counter++;   
+    }
+}
 
 // Función para inicializar todos los mutexes
 void inicializar_mutexes() {
@@ -810,6 +836,8 @@ int main(int argc, char* argv[]) {
         //exit(EXIT_FAILURE);
     }
     log_info(logger, "Servidor I/O en puerto %d (fd %d)", puerto_io1, server_io);
+    pthread_t hiloAceptarIOs;
+    pthread_create(&hiloAceptarIOs, NULL, aceptarIOs, &server_io);
     free(io1_port_str);
 
     free(ip);
@@ -929,8 +957,8 @@ int main(int argc, char* argv[]) {
         verificar_preemption_srt();
 
         // 6b. Aceptar conexiones de CPU y crear hilos
-        int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
-        printf("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+        //int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
+        int sock_cpu = conexionesIO[0];
         if (sock_cpu >= 0) {
             // Registrar CPU en el sistema para tracking
             registrar_cpu(id_cpu);
@@ -944,7 +972,7 @@ int main(int argc, char* argv[]) {
         }
 
         // 6c. Administración de I/O - Manejo de múltiples dispositivos simultáneos
-        int sock_io = aceptarCliente(server_io);
+        int sock_io = conexionesIO[0];
         if (sock_io >= 0) {
             uint8_t op_code;
             t_generico* io_gen = recibir_generico(sock_io, &op_code);
