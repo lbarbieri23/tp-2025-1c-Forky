@@ -189,14 +189,14 @@ int main(int argc, char* argv[]) {
 
 
 
-void asignarTamanoYNiveles(int conexionMemoria){
-    uint8_t codop;
-    t_generico* tamanoYNiveles = recibir_generico(conexionMemoria, &codop);
-    ENTRADAS_POR_TABLA = codop;
-    TAM_PAGINA = tamanoYNiveles->data1;
-    CANT_NIVELES = tamanoYNiveles->data2;
-    destroy_generico(tamanoYNiveles);
-}
+// void asignarTamanoYNiveles(int conexionMemoria){
+//     uint8_t codop;
+//     t_generico* tamanoYNiveles = recibir_generico(conexionMemoria, &codop);
+//     ENTRADAS_POR_TABLA = codop;
+//     TAM_PAGINA = tamanoYNiveles->data1;
+//     CANT_NIVELES = tamanoYNiveles->data2;
+//     destroy_generico(tamanoYNiveles);
+// }
 
 int conectarAServidorConHandshake(char puerto[6], char* ip, int32_t id_modulo){
     //Crear socket
