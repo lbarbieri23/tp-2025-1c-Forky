@@ -40,7 +40,7 @@ int pagina_en_cache(uint32_t nro_pagina);
 int obtener_frame_cache(uint32_t nro_pagina);
 void actualizar_cache(uint32_t pid, uint32_t nro_pagina, uint32_t frame);
 void clock_m(uint32_t nro_pagina, uint32_t frame);
-void clock(uint32_t nro_pagina, uint32_t frame);
+void clock_n(uint32_t nro_pagina, uint32_t frame);  //Clock_normal
 
 // int pagina_en_tlb(uint32_t pid, uint32_t nro_pagina);
 // int obtener_frame_tlb(uint32_t nro_pagina);
@@ -60,9 +60,9 @@ char* REEMPLAZO_CACHE;
 int RETARDO_CACHE;
 char* LOG_LEVEL;
 
-// int TAM_PAGINA;
-// int CANT_NIVELES;
-// int ENTRADAS_POR_TABLA;
+int TAM_PAGINA;
+int CANT_NIVELES;
+int ENTRADAS_POR_TABLA;
 
 t_log* logger;
 entrada_cache* array_cache_paginas; //No puedo asignarle un tamaño a priori
@@ -432,7 +432,7 @@ void actualizar_cache(uint32_t pid, uint32_t nro_pagina, uint32_t frame) {
     {
         clock_m(nro_pagina, frame);
     }else{
-        clock(nro_pagina, frame);
+        clock_n(nro_pagina, frame);
     }   
 }
 
@@ -492,7 +492,7 @@ void clock_m(uint32_t nro_pagina, uint32_t frame) {
     }
 }
 
-void clock(uint32_t nro_pagina, uint32_t frame) {
+void clock_n(uint32_t nro_pagina, uint32_t frame) {
     while (1) {
 
         if (array_cache_paginas[puntero_clock_cache].bitUso == 0) {
