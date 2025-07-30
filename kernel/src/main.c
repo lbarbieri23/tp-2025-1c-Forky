@@ -79,8 +79,10 @@ t_list* cola_block;
 t_list* cola_susp_blocked;
 t_list* cola_susp_ready;
 
-
-
+// Declaraciones para limite de Hilos de CPU simultaneos
+static const int MAX_CPUS = 8;
+int hilos_cpu_activos = 0;
+pthread_mutex_t mutex_hilos_cpu;
 
 //Funcion Handshake para administrar CPUs concurrentes
 int id_cpu;
@@ -210,6 +212,7 @@ void inicializar_mutexes() {
     pthread_mutex_init(&mutex_lista_bloqueos, NULL);
     pthread_mutex_init(&mutex_dispositivos_io, NULL);
     pthread_mutex_init(&mutex_estados_cpus, NULL);
+    pthread_mutex_init(&mutex_hilos_cpu, NULL);
 }
 
 // Función para destruir todos los mutexes
@@ -222,6 +225,7 @@ void destruir_mutexes() {
     pthread_mutex_destroy(&mutex_lista_bloqueos);
     pthread_mutex_destroy(&mutex_dispositivos_io);
     pthread_mutex_destroy(&mutex_estados_cpus);
+    pthread_mutex_destroy(&mutex_hilos_cpu);
 }
 
 // Función para crear la estructura de datos del hilo
@@ -418,35 +422,46 @@ void* atender_cpu(void* arg) {
     close(datos->fd_cpu);
     log_info(datos->logger, "Cerrando hilo para CPU %d", datos->id_cpu);
     liberar_datos_hilo(datos);
+    pthread_mutex_lock(&mutex_hilos_cpu);
+    hilos_cpu_activos--;
+    pthread_mutex_unlock(&mutex_hilos_cpu);
     return NULL;
 }
 
 // Función para crear un hilo de CPU
 pthread_t crear_hilo_cpu(int fd_cpu, int id_cpu, t_log* logger, t_config* config, int fd_mem) {
     pthread_t hilo_cpu;
-    
-    // Crear datos para el hilo
-    t_datos_hilo_cpu* datos = crear_datos_hilo(fd_cpu, id_cpu, logger, config, fd_mem);
-    if (!datos) {
-        log_error(logger, "No se pudo crear los datos para el hilo CPU %d", id_cpu);
+    pthread_mutex_lock(&mutex_hilos_cpu);
+    if (hilos_cpu_activos < MAX_CPUS) {
+        // Crear datos para el hilo
+        t_datos_hilo_cpu* datos = crear_datos_hilo(fd_cpu, id_cpu, logger, config, fd_mem);
+        if (!datos) {
+            pthread_mutex_unlock(&mutex_hilos_cpu);
+            close(fd_cpu);
+            return 0;
+        }
+        
+        // Crear el hilo
+        int resultado = pthread_create(&hilo_cpu, NULL, atender_cpu, datos);
+        if (resultado != 0) {
+            liberar_datos_hilo(datos);
+            pthread_mutex_unlock(&mutex_hilos_cpu);
+            close(fd_cpu);
+            return 0;
+        }
+        
+        // Hacer el hilo detached para que se limpie automáticamente
+        pthread_detach(hilo_cpu);
+        hilos_cpu_activos++;
+        pthread_mutex_unlock(&mutex_hilos_cpu);
+        log_info(logger, "Hilo creado exitosamente para CPU %d", id_cpu);
+        
+        return hilo_cpu;
+    } else {
+        pthread_mutex_unlock(&mutex_hilos_cpu);
         close(fd_cpu);
         return 0;
     }
-    
-    // Crear el hilo
-    int resultado = pthread_create(&hilo_cpu, NULL, atender_cpu, datos);
-    if (resultado != 0) {
-        log_error(logger, "Error al crear hilo para CPU %d: %s", id_cpu, strerror(resultado));
-        liberar_datos_hilo(datos);
-        close(fd_cpu);
-        return 0;
-    }
-    
-    // Hacer el hilo detached para que se limpie automáticamente
-    pthread_detach(hilo_cpu);
-    log_info(logger, "Hilo creado exitosamente para CPU %d", id_cpu);
-    
-    return hilo_cpu;
 }
 
 // ===== FUNCIONES AUXILIARES PARA MANEJO DE ESTADOS DE CPU =====
