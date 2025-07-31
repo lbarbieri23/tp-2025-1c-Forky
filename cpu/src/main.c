@@ -88,7 +88,7 @@ int main(int argc, char* argv[]) {
     string_append(&path, "/cpu.config");
 	config = config_create(path);
     free(path);
-    printf("Mensaje\n");
+    
 
     //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
     ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
         array_tlb[i].contadorLRU = 0;
     }
     REEMPLAZO_TLB = config_get_string_value(config, "REEMPLAZO_TLB");
-    
+    printf("Mensaje\n");
     ENTRADAS_CACHE = config_get_int_value(config, "ENTRADAS_CACHE");
     //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
     array_cache_paginas = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
