@@ -984,8 +984,8 @@ int main(int argc, char* argv[]) {
         verificar_preemption_srt();
 
         // 6b. Aceptar conexiones de CPU y crear hilos
-        //int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
-        int sock_cpu = conexionesIO[0];
+        int sock_cpu = aceptarClienteConHandshake(server_cpu, &id_cpu);
+        //int sock_cpu = conexionesIO[0];
         if (sock_cpu >= 0) {
             // Registrar CPU en el sistema para tracking
             registrar_cpu(id_cpu);

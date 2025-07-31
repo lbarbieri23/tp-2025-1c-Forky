@@ -630,7 +630,7 @@ int main(int argc, char* argv[]) {
     config_global = config; // Asignar config global
     
     tamanio_pagina = config_get_int_value(config, "TAM_PAGINA");
-    cantidad_marcos = 1;    //config_get_int_value(config, "CANTIDAD_MARCOS");
+    cantidad_marcos = 100;    //config_get_int_value(config, "CANTIDAD_MARCOS");
     memoria_usuario = malloc(tamanio_pagina * cantidad_marcos);
     
     // Inicializar nuevas estructuras
@@ -655,16 +655,16 @@ int main(int argc, char* argv[]) {
     t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
 
     // CPU
-    char* puerto2 = config_get_string_value(config, "PUERTO2");
-    printf("Abriendo puerto CPU: %s\n", puerto2);
-    int conexionCPU = crearServidor(puerto2);
+    char* puerto_cpu = config_get_string_value(config, "PUERTO_ESCUCHA");
+    printf("Abriendo puerto CPU: %s\n", puerto_cpu);
+    int conexionCPU = crearServidor(puerto_cpu);
     pthread_t hiloCPU;
     pthread_create(&hiloCPU, NULL, aceptarCPUs, &conexionCPU);
 
     // KERNEL
-    char* puerto1 = config_get_string_value(config, "PUERTO1");
-    printf("Abriendo puerto Kernel: %s\n", puerto1);
-    int conexionKernel = crearServidor(puerto1);
+    char* puerto_kernel = config_get_string_value(config, "PUERTO_ESCUCHA");
+    printf("Abriendo puerto Kernel: %s\n", puerto_kernel);
+    int conexionKernel = crearServidor(puerto_kernel);
     conexionKernel = aceptarCliente(conexionKernel);
     log_info(logger, "## Kernel Conectado - FD: %d", conexionKernel);
 
