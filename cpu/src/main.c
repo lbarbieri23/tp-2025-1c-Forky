@@ -80,6 +80,7 @@ int process_id;     //Global, así todas las funciones pueden acceder
 int program_counter;
 int conexionMemoria;
 int kernel_dispatch;
+bool ejecutarCicloDeInstruccion = true;
 
 int main(int argc, char* argv[]) {
     t_config* config;           //Iniciar Configuración
@@ -153,7 +154,6 @@ int main(int argc, char* argv[]) {
 
     uint8_t codop;
 
-    bool ejecutarCicloDeInstruccion = true;
     t_instruccion* instruction = NULL;
 
     while (true) {
@@ -175,7 +175,7 @@ int main(int argc, char* argv[]) {
         while (ejecutarCicloDeInstruccion)
         {
             t_instruccion instr;
-    
+            
             instr = fetch(process_id, program_counter, conexionMemoria);
             
             instr = decode(instr);
@@ -184,7 +184,7 @@ int main(int argc, char* argv[]) {
 
             check_interrupt(kernel_interrupt);
         }
-
+        log_info(logger, "FIN DE CICLO DE EJECUCIÓN PARA PID %d");
     }
 
     for (int i = 0; i < ENTRADAS_CACHE; i++) {
@@ -297,7 +297,7 @@ void execute(t_instruccion instr) {
             int idx = pagina_en_cache(nro_pagina);
 
             char* r = malloc(instr.parametro2 + 1);
-            memcpy(r, array_cache_paginas[idx].frame+ offset, instr.parametro2);
+            memcpy(r, array_cache_paginas[idx].contenido + offset, instr.parametro2);
             r[instr.parametro2] = '\0';
 
             log_info(logger, "PID: %d - Lectura en caché: %s", process_id, r);
@@ -334,6 +334,7 @@ void execute(t_instruccion instr) {
             destroy_generico(gen_exit);
             process_id = 0;
             program_counter = 0;
+            ejecutarCicloDeInstruccion=false;
             break;
         
         default:
