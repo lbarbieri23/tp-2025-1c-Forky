@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
         array_tlb[i].contadorLRU = 0;
     }
     REEMPLAZO_TLB = config_get_string_value(config, "REEMPLAZO_TLB");
-    printf("Mensaje\n");
+    
     ENTRADAS_CACHE = config_get_int_value(config, "ENTRADAS_CACHE");
     //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
     array_cache_paginas = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
@@ -117,6 +117,7 @@ int main(int argc, char* argv[]) {
         memset(array_cache_paginas[i].contenido, 0, TAM_PAGINA);
 
     }
+    printf("Mensaje\n");
     
     REEMPLAZO_CACHE = config_get_string_value(config, "REEMPLAZO_CACHE");
     RETARDO_CACHE = config_get_int_value(config, "RETARDO_CACHE");
