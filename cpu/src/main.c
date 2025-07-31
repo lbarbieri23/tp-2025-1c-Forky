@@ -88,7 +88,7 @@ int main(int argc, char* argv[]) {
     string_append(&path, "/cpu.config");
 	config = config_create(path);
     free(path);
-
+    printf("Mensaje\n");
 
     //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
     ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
