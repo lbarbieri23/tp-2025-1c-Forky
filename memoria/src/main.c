@@ -414,7 +414,7 @@ void* aceptarCPUs(void* fd_escucha) {
 }
 
 void inicializar_swap(t_config* config) {
-    char* path = config_get_string_value(config, "PATH_SWAP");
+    char* path = config_get_string_value(config, "PATH_SWAPFILE");
     int tam = config_get_int_value(config, "TAM_MEMORIA");
     char dir[256]; strcpy(dir, path);
     char* last = strrchr(dir, '/'); if (last) { *last = 0; char cmd[300]; snprintf(cmd, 300, "mkdir -p %s", dir); system(cmd); }
@@ -425,7 +425,7 @@ void inicializar_swap(t_config* config) {
 }
 
 void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
-    char* path = config_get_string_value(cfg, "PATH_SWAP");
+    char* path = config_get_string_value(cfg, "PATH_SWAPFILE");
     int offset = list_size(tabla_swap) * tamanio_pagina;
     FILE* f = fopen(path, "r+b"); fseek(f, offset, SEEK_SET);
     fwrite(contenido, tamanio_pagina, 1, f); fclose(f);
@@ -437,7 +437,7 @@ void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
 }
 
 void leer_de_swap(int pid, int pag, void* destino, t_config* cfg) {
-    char* path = config_get_string_value(cfg, "PATH_SWAP");
+    char* path = config_get_string_value(cfg, "PATH_SWAPFILE");
     int offset = -1;
     for (int i = 0; i < list_size(tabla_swap); i++) {
         t_swap_entry* e = list_get(tabla_swap, i);
@@ -630,16 +630,16 @@ int main(int argc, char* argv[]) {
     config_global = config; // Asignar config global
     
     tamanio_pagina = config_get_int_value(config, "TAM_PAGINA");
-    cantidad_marcos = config_get_int_value(config, "CANTIDAD_MARCOS");
+    cantidad_marcos = 1;    //config_get_int_value(config, "CANTIDAD_MARCOS");
     memoria_usuario = malloc(tamanio_pagina * cantidad_marcos);
     
     // Inicializar nuevas estructuras
-    entradas_tlb = config_get_int_value(config, "ENTRADAS_TLB");
-    entradas_cache = config_get_int_value(config, "ENTRADAS_CACHE");
-    algoritmo_tlb = config_get_string_value(config, "ALGORITMO_TLB");
-    algoritmo_cache = config_get_string_value(config, "ALGORITMO_CACHE");
-    retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
-    retardo_swap = config_get_int_value(config, "RETARDO_SWAP");
+    entradas_tlb = 1;   //config_get_int_value(config, "ENTRADAS_TLB");
+    entradas_cache = 1;   //config_get_int_value(config, "ENTRADAS_CACHE");
+    //algoritmo_tlb = config_get_string_value(config, "ALGORITMO_TLB");
+    //algoritmo_cache = config_get_string_value(config, "ALGORITMO_CACHE");
+    retardo_memoria = 1;   //config_get_int_value(config, "RETARDO_MEMORIA");
+    retardo_swap = 1;   //config_get_int_value(config, "RETARDO_SWAP");
 
     // Inicializar tabla de marcos (todos libres inicialmente)
     tabla_marcos = malloc(cantidad_marcos * sizeof(int));

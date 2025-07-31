@@ -767,8 +767,8 @@ int main(int argc, char* argv[]) {
     TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
 // Leer algoritmos de planificador
     char* algoritmo_corto_plazo = config_get_string_value(config, "ALGORITMO_CORTO_PLAZO");
-    char* algoritmo_largo_plazo = config_get_string_value(config, "ALGORITMO_LARGO_PLAZO");
-    
+    char algoritmo_largo_plazo[10];// = config_get_string_value(config, "ALGORITMO_LARGO_PLAZO");
+    strcpy(algoritmo_largo_plazo, "FIFO");
 // Leer parámetros para estimación de tiempos
     double alfa = config_get_double_value(config, "ALFA");
     int estimacion_inicial = config_get_int_value(config, "ESTIMACION_INICIAL");
@@ -800,19 +800,19 @@ int main(int argc, char* argv[]) {
     if (!estados_cpus) { log_error(logger, "Fallo al crear estados_cpus"); exit(EXIT_FAILURE); }
 
 // 5. Conexiones iniciales
-    char* ip = config_get_string_value(config, "IP");
+    char* ip = config_get_string_value(config, "IP_MEMORIA");
 
     // Cliente a Memoria
-    int puerto_mem = config_get_int_value(config, "PUERTODEMEMORIA");
+    int puerto_mem = config_get_int_value(config, "PUERTO_MEMORIA");
     char* puerto_mem_str = string_itoa(puerto_mem);
     log_info(logger, "Abriendo conexión a Memoria en puerto %s", puerto_mem_str);
     int fd_mem = conectarAServidor(puerto_mem_str, ip);
     if (fd_mem < 0) {
         log_error(logger, "No se pudo conectar a Memoria en puerto %d", puerto_mem);
-        free(puerto_mem_str);
-        destruir_mutexes();
-        config_destroy(config);
-        exit(EXIT_FAILURE);
+        // free(puerto_mem_str);
+        // destruir_mutexes();
+        // config_destroy(config);
+        // exit(EXIT_FAILURE);
     }
     log_info(logger, "Conectado a Memoria en %s (fd %d)", puerto_mem_str, fd_mem);
     free(puerto_mem_str);
@@ -826,7 +826,7 @@ int main(int argc, char* argv[]) {
     estimacion_inicial_global = estimacion_inicial;
 
     // Servidor para CPU (dispatch)
-    int puerto_cpu = config_get_int_value(config, "PUERTOCPU1");
+    int puerto_cpu = config_get_int_value(config, "PUERTO_ESCUCHA_DISPATCH");
     printf("Abriendo puerto %d\n", puerto_cpu);
     char* cpu_port_str = string_itoa(puerto_cpu);
     int server_cpu = crearServidor(cpu_port_str);
@@ -839,8 +839,20 @@ int main(int argc, char* argv[]) {
     log_info(logger, "Servidor Dispatch en puerto %d (fd %d)", puerto_cpu, server_cpu);
     free(cpu_port_str);
 
+        // Servidor para CPU (Interrupt)
+    char* puerto_cpu_interrupt = config_get_string_value(config, "PUERTA_ESCUCHA_INTERRUPT");
+    printf("Abriendo puerto %s\n", puerto_cpu_interrupt);
+    int server_cpu_interrupt = crearServidor(puerto_cpu_interrupt);
+    if (server_cpu_interrupt < 0) {
+        log_error(logger, "No se pudo abrir el servidor de CPU en puerto %s", puerto_cpu_interrupt);
+        //free(cpu_port_str);
+        //destruir_mutexes();
+        //exit(EXIT_FAILURE);
+    }
+    log_info(logger, "Servidor Dispatch en puerto %s (fd %d)", puerto_cpu_interrupt, server_cpu_interrupt);
+
     // Servidor para I/O
-    int puerto_io1 = config_get_int_value(config, "PUERTOIO1");
+    int puerto_io1 = config_get_int_value(config, "PUERTO_ESCUCHA_IO");
     char* io1_port_str = string_itoa(puerto_io1);
     int server_io = crearServidor(io1_port_str);
     if (server_io < 0) {
