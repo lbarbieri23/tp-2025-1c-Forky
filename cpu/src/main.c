@@ -23,8 +23,16 @@ typedef struct {
     char* contenido;
 } entrada_cache;
 
+typedef struct {
+    int pid;
+    int nroPagina;
+    int frame;
+    bool valida;
+    bool bitUso;
+    int contadorLRU;
+} entrada_tlb;
 
-
+// Reiniciar contador LRU al agregar una nueva entrada
 // Prototipos de funciones
 int conectarAServidorConHandshake(char puerto[6], char* ip, int32_t id_modulo);
 void asignarTamanoYNiveles(int conexionMemoria);
@@ -42,10 +50,10 @@ void actualizar_cache(uint32_t pid, uint32_t nro_pagina, uint32_t frame);
 void clock_m(uint32_t nro_pagina, uint32_t frame);
 void clock_n(uint32_t nro_pagina, uint32_t frame);  //Clock_normal
 
-// int pagina_en_tlb(uint32_t pid, uint32_t nro_pagina);
-// int obtener_frame_tlb(uint32_t nro_pagina);
-// void actualizar_tlb(uint32_t pid, uint32_t nro_pagina, uint32_t frame);
-// void actualizar_contadores_lru(int entrada_usada);
+int pagina_en_tlb(uint32_t pid, uint32_t nro_pagina);
+int obtener_frame_tlb(uint32_t nro_pagina);
+void actualizar_tlb(uint32_t pid, uint32_t nro_pagina, uint32_t frame);
+void actualizar_contadores_lru(int entrada_usada);
 
 void flush_pagina_a_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t frame);
 int obtener_frame_memoria(uint32_t pid, uint32_t direccion_logica);
@@ -53,8 +61,8 @@ int obtener_frame_memoria(uint32_t pid, uint32_t direccion_logica);
 bool escribir_en_cache(uint32_t direccion_fisica, const char* valor, uint32_t longitud);
 // Fin de prototipos
 
-// int ENTRADAS_TLB;
-// char* REEMPLAZO_TLB;
+int ENTRADAS_TLB;
+char* REEMPLAZO_TLB;
 int ENTRADAS_CACHE;
 char* REEMPLAZO_CACHE;
 int RETARDO_CACHE;
@@ -66,7 +74,7 @@ int ENTRADAS_POR_TABLA;
 
 t_log* logger;
 entrada_cache* array_cache_paginas; //No puedo asignarle un tamaño a priori
-//entrada_tlb* array_tlb;             //debo conocer ENTRADAS_CACHE y ENTRADAS_TLB
+entrada_tlb* array_tlb;             //debo conocer ENTRADAS_CACHE y ENTRADAS_TLB
 
 int process_id;     //Global, así todas las funciones pueden acceder
 int program_counter;
@@ -81,19 +89,19 @@ int main(int argc, char* argv[]) {
     free(path);
 
 
-    // //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
-    // ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
-    // //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
-    // array_tlb = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
-    // for (int i = 0; i < ENTRADAS_TLB; i++) {    //Llenar array_tlb con entradas vacías
-    //     array_tlb[i].pid = 0;
-    //     array_tlb[i].nroPagina = 0;
-    //     array_tlb[i].frame = 0;
-    //     array_tlb[i].valida = false;
-    //     array_tlb[i].bitUso = false;
-    //     array_tlb[i].contadorLRU = 0;
-    // }
-    // REEMPLAZO_TLB = config_get_string_value(config, "REEMPLAZO_TLB");
+    //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
+    ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
+    //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
+    array_tlb = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
+    for (int i = 0; i < ENTRADAS_TLB; i++) {    //Llenar array_tlb con entradas vacías
+        array_tlb[i].pid = 0;
+        array_tlb[i].nroPagina = 0;
+        array_tlb[i].frame = 0;
+        array_tlb[i].valida = false;
+        array_tlb[i].bitUso = false;
+        array_tlb[i].contadorLRU = 0;
+    }
+    REEMPLAZO_TLB = config_get_string_value(config, "REEMPLAZO_TLB");
     
     ENTRADAS_CACHE = config_get_int_value(config, "ENTRADAS_CACHE");
     //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
@@ -128,7 +136,7 @@ int main(int argc, char* argv[]) {
 
     //Cargar configuraciones. Puertos
     char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
-    char* puertoDeMemoria = config_get_string_value(config, "PUERTODEMEMORIA");
+    char* puertoDeMemoria = config_get_string_value(config, "PUERTO_MEMORIA");
     conexionMemoria = conectarAServidor(puertoDeMemoria, ip_mem);
 
     //asignarTamanoYNiveles(conexionMemoria); //Ya conectado con Memoria, puedo pedirle el tamaño de página y cantidad de niveles
@@ -189,14 +197,14 @@ int main(int argc, char* argv[]) {
 
 
 
-// void asignarTamanoYNiveles(int conexionMemoria){
-//     uint8_t codop;
-//     t_generico* tamanoYNiveles = recibir_generico(conexionMemoria, &codop);
-//     ENTRADAS_POR_TABLA = codop;
-//     TAM_PAGINA = tamanoYNiveles->data1;
-//     CANT_NIVELES = tamanoYNiveles->data2;
-//     destroy_generico(tamanoYNiveles);
-// }
+void asignarTamanoYNiveles(int conexionMemoria){
+    uint8_t codop;
+    t_generico* tamanoYNiveles = recibir_generico(conexionMemoria, &codop);
+    ENTRADAS_POR_TABLA = codop;
+    TAM_PAGINA = tamanoYNiveles->data1;
+    CANT_NIVELES = tamanoYNiveles->data2;
+    destroy_generico(tamanoYNiveles);
+}
 
 int conectarAServidorConHandshake(char puerto[6], char* ip, int32_t id_modulo){
     //Crear socket
@@ -359,31 +367,31 @@ uint32_t mmu(uint32_t pid, uint32_t direccion_logica) {
 
     } else {
         log_info(logger, "PID: %d - Cache Miss - Pagina: %d", pid, nro_pagina);
-        // // Consultar TLB
-        // if (pagina_en_tlb(pid, nro_pagina)>= 0) {
-        //     log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, nro_pagina);
-        //     frame = obtener_frame_tlb(nro_pagina);
+        // Consultar TLB
+        if (pagina_en_tlb(pid, nro_pagina)>= 0) {
+            log_info(logger, "PID: %d - TLB HIT - Pagina: %d", pid, nro_pagina);
+            frame = obtener_frame_tlb(nro_pagina);
 
-        // } else {
-        //     log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, nro_pagina);
+        } else {
+            log_info(logger, "PID: %d - TLB MISS - Pagina: %d", pid, nro_pagina);
 
-        //     uint32_t entradas[CANT_NIVELES];
-        //     int divisor = 1;
-        //     // Calcular divisor inicial (ENTRADAS_POR_TABLA^(CANT_NIVELES - 1))
-        //     for (int i = 1; i < CANT_NIVELES; i++) {
-        //         divisor *= ENTRADAS_POR_TABLA;
-        //     }
-        //     // Extraer cada entrada de nivel
-        //     for (int nivel = 0; nivel < CANT_NIVELES; nivel++) {
-        //         entradas[nivel] = (nro_pagina / divisor) % ENTRADAS_POR_TABLA;
-        //         divisor /= ENTRADAS_POR_TABLA;
-        //     }
+            uint32_t entradas[CANT_NIVELES];
+            int divisor = 1;
+            // Calcular divisor inicial (ENTRADAS_POR_TABLA^(CANT_NIVELES - 1))
+            for (int i = 1; i < CANT_NIVELES; i++) {
+                divisor *= ENTRADAS_POR_TABLA;
+            }
+            // Extraer cada entrada de nivel
+            for (int nivel = 0; nivel < CANT_NIVELES; nivel++) {
+                entradas[nivel] = (nro_pagina / divisor) % ENTRADAS_POR_TABLA;
+                divisor /= ENTRADAS_POR_TABLA;
+            }
 
-        //     frame = obtener_frame_memoria(entradas);
+            frame = obtener_frame_memoria(pid, direccion_logica);
 
-        //     // Actualizar estructuras si corresponde
-        //     actualizar_tlb(pid, nro_pagina, frame);
-        // }
+            // Actualizar estructuras si corresponde
+            actualizar_tlb(pid, nro_pagina, frame);
+        }
         frame = obtener_frame_memoria(pid, direccion_logica);
         actualizar_cache(pid, nro_pagina, frame);
     }
@@ -524,97 +532,97 @@ void clock_n(uint32_t nro_pagina, uint32_t frame) {
 }
 
 
-// int pagina_en_tlb(uint32_t pid, uint32_t nro_pagina) {  // Retorna índice de la entrada
-//     for (int i = 0; i < ENTRADAS_TLB; i++)
-//     {
-//         if (array_tlb[i].pid == pid && array_tlb[i].nroPagina == nro_pagina && array_tlb[i].valida) {
-//             return i;
-//         }
-//     }
-//     return -1;
-// }
+int pagina_en_tlb(uint32_t pid, uint32_t nro_pagina) {  // Retorna índice de la entrada
+    for (int i = 0; i < ENTRADAS_TLB; i++)
+    {
+        if (array_tlb[i].pid == pid && array_tlb[i].nroPagina == nro_pagina && array_tlb[i].valida) {
+            return i;
+        }
+    }
+    return -1;
+}
 
-// int obtener_frame_tlb(uint32_t nro_pagina) {
-//     for (int i = 0; i < ENTRADAS_TLB; i++)
-//     {
-//         if (array_tlb[i].pid == process_id && array_tlb[i].nroPagina == nro_pagina && array_tlb[i].valida) {
-//             array_tlb[i].bitUso = true;
-//             actualizar_tlb(i);
-//             return array_tlb[i].frame;
-//         }
-//     }
-//     return 0;
-// }
+int obtener_frame_tlb(uint32_t nro_pagina) {
+    for (int i = 0; i < ENTRADAS_TLB; i++)
+    {
+        if (array_tlb[i].pid == process_id && array_tlb[i].nroPagina == nro_pagina && array_tlb[i].valida) {
+            array_tlb[i].bitUso = true;
+            actualizar_tlb(process_id, nro_pagina, array_tlb[i].frame);
+            return array_tlb[i].frame;
+        }
+    }
+    return 0;
+}
 
-// int indice_fifo_tlb = 0;
+int indice_fifo_tlb = 0;
 
-// void actualizar_contadores_lru(int entrada_usada) {// Reinicia el contador y suma para las demás entradas
-//     for (int i = 0; i < ENTRADAS_TLB; i++) {
-//         if (!array_tlb[i].valida) continue;
-//         if (i == entrada_usada)  
-//             array_tlb[i].contadorLRU = 0;
-//         else
-//             array_tlb[i].contadorLRU++;
-//     }
-// }
+void actualizar_contadores_lru(int entrada_usada) {// Reinicia el contador y suma para las demás entradas
+    for (int i = 0; i < ENTRADAS_TLB; i++) {
+        if (!array_tlb[i].valida) continue;
+        if (i == entrada_usada)  
+            array_tlb[i].contadorLRU = 0;
+        else
+            array_tlb[i].contadorLRU++;
+    }
+}
 
-// void actualizar_tlb(uint32_t pid, uint32_t nro_pagina, uint32_t frame) {
+void actualizar_tlb(uint32_t pid, uint32_t nro_pagina, uint32_t frame) {
     
-//     for (int i = 0; i < ENTRADAS_TLB; i++) {    // Si hay espacio, agregarla
-//         if (!array_tlb[i].valida) {
+    for (int i = 0; i < ENTRADAS_TLB; i++) {    // Si hay espacio, agregarla
+        if (!array_tlb[i].valida) {
 
-//             entrada_tlb nueva_entrada;
-//             nueva_entrada.pid = pid;
-//             nueva_entrada.nroPagina = nro_pagina;
-//             nueva_entrada.frame = frame;
-//             nueva_entrada.valida = true;
-//             nueva_entrada.bitUso = true;
-//             nueva_entrada.contadorLRU = 0;  // Reiniciar contador LRU al agregar una nueva entrada
-//             array_tlb[indice_fifo_tlb] = nueva_entrada;
-//             return;
-//         }
-//     }
+            entrada_tlb nueva_entrada;
+            nueva_entrada.pid = pid;
+            nueva_entrada.nroPagina = nro_pagina;
+            nueva_entrada.frame = frame;
+            nueva_entrada.valida = true;
+            nueva_entrada.bitUso = true;
+            nueva_entrada.contadorLRU = 0;  // Reiniciar contador LRU al agregar una nueva entrada
+            array_tlb[indice_fifo_tlb] = nueva_entrada;
+            return;
+        }
+    }
 
 
-//     if (strcmp(REEMPLAZO_TLB, "FIFO"))  //Si no hay espacio, reemplazar la entrada más antigua
-//     {
-//         entrada_tlb nueva_entrada;
-//         nueva_entrada.pid = pid;
-//         nueva_entrada.nroPagina = nro_pagina;
-//         nueva_entrada.frame = frame;
-//         nueva_entrada.valida = true;
-//         nueva_entrada.bitUso = true;
+    if (strcmp(REEMPLAZO_TLB, "FIFO"))  //Si no hay espacio, reemplazar la entrada más antigua
+    {
+        entrada_tlb nueva_entrada;
+        nueva_entrada.pid = pid;
+        nueva_entrada.nroPagina = nro_pagina;
+        nueva_entrada.frame = frame;
+        nueva_entrada.valida = true;
+        nueva_entrada.bitUso = true;
 
-//         array_tlb[indice_fifo_tlb] = nueva_entrada;
+        array_tlb[indice_fifo_tlb] = nueva_entrada;
 
-//         if (indice_fifo_tlb >= ENTRADAS_TLB) {
-//             indice_fifo_tlb = 0;
-//         }
+        if (indice_fifo_tlb >= ENTRADAS_TLB) {
+            indice_fifo_tlb = 0;
+        }
 
-//     }else{
-//         //Si no es FIFO, debe ser LRU
-//         int victima = -1;
-//         uint32_t mayorLRU = 0;  
+    }else{
+        //Si no es FIFO, debe ser LRU
+        int victima = -1;
+        uint32_t mayorLRU = 0;  
 
-//         for (int i = 0; i < ENTRADAS_TLB; i++) {
-//             if (array_tlb[i].valida && array_tlb[i].contadorLRU >= mayorLRU) {
-//                 mayorLRU = array_tlb[i].contadorLRU;
-//                 victima = i;
-//             }
-//         }
+        for (int i = 0; i < ENTRADAS_TLB; i++) {
+            if (array_tlb[i].valida && array_tlb[i].contadorLRU >= mayorLRU) {
+                mayorLRU = array_tlb[i].contadorLRU;
+                victima = i;
+            }
+        }
 
-//         entrada_tlb nueva_entrada;
-//         nueva_entrada.pid = pid;
-//         nueva_entrada.nroPagina = nro_pagina;
-//         nueva_entrada.frame = frame;
-//         nueva_entrada.valida = true;
-//         nueva_entrada.bitUso = true;
-//         nueva_entrada.contadorLRU = 0;
+        entrada_tlb nueva_entrada;
+        nueva_entrada.pid = pid;
+        nueva_entrada.nroPagina = nro_pagina;
+        nueva_entrada.frame = frame;
+        nueva_entrada.valida = true;
+        nueva_entrada.bitUso = true;
+        nueva_entrada.contadorLRU = 0;
         
-//         array_tlb[victima] = nueva_entrada;
-//         actualizar_contadores_lru(victima);
-//     }
-// }
+        array_tlb[victima] = nueva_entrada;
+        actualizar_contadores_lru(victima);
+    }
+}
 
 
 void flush_pagina_a_memoria(uint32_t pid, uint32_t nro_pagina, uint32_t frame){
