@@ -620,12 +620,16 @@ void escribir_memoria(int direccion_fisica, int valor) {
 
 int main(int argc, char* argv[]) {
     saludar("memoria");
+    t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
+
     lista_procesos_memoria = list_create();
     tabla_swap = list_create();
 
     t_config* config;
     char* path = getcwd(NULL, 0);
-    string_append(&path, "/memoria.config");
+    //string_append(&path, "/memoria.config");
+    string_append(&path, argv[1]);
+    log_info(logger, "archivo configuracion: %s", path);
     config = config_create(path);
     config_global = config; // Asignar config global
     
@@ -651,8 +655,7 @@ int main(int argc, char* argv[]) {
     inicializar_cache();
     inicializar_swap(config);
     free(path);
-
-    t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
+    
 
     // CPU
     char* puerto_cpu = config_get_string_value(config, "PUERTO_ESCUCHA");

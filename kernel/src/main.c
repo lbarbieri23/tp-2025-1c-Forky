@@ -761,7 +761,10 @@ int main(int argc, char* argv[]) {
     saludar("kernel");
     char* cwd = getcwd(NULL, 0);
     string_append(&cwd, "/");
-    string_append(&cwd, KERNEL_CONFIG_PATH);
+
+    //string_append(&cwd, KERNEL_CONFIG_PATH);
+    string_append(&cwd, argv[1]);
+    log_info(logger, "archivo configuracion: %s", cwd);
     t_config* config = config_create(cwd);
     free(cwd);  
     TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
