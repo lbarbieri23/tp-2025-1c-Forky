@@ -185,6 +185,7 @@ int main(int argc, char* argv[]) {
             check_interrupt(kernel_interrupt);
         }
         log_info(logger, "FIN DE CICLO DE EJECUCIÓN PARA PID %d");
+        process_id = 0;
     }
 
     for (int i = 0; i < ENTRADAS_CACHE; i++) {
