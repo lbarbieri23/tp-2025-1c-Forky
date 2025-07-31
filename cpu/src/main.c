@@ -117,7 +117,7 @@ int main(int argc, char* argv[]) {
         memset(array_cache_paginas[i].contenido, 0, TAM_PAGINA);
 
     }
-    printf("Mensaje\n");
+    
     
     REEMPLAZO_CACHE = config_get_string_value(config, "REEMPLAZO_CACHE");
     RETARDO_CACHE = config_get_int_value(config, "RETARDO_CACHE");
@@ -135,7 +135,7 @@ int main(int argc, char* argv[]) {
         identificadorCPU = atoi(argv[1]);
     }
 
-
+    printf("Mensaje\n");
     //Cargar configuraciones. Puertos
     char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
     char* puertoDeMemoria = config_get_string_value(config, "PUERTO_MEMORIA");
@@ -146,13 +146,13 @@ int main(int argc, char* argv[]) {
     char* ip_ker = config_get_string_value(config, "IP_KERNEL");
     char* puerto_kernel_dispatch = config_get_string_value(config, "PUERTO_KERNEL_DISPATCH");
     kernel_dispatch = conectarAServidorConHandshake(puerto_kernel_dispatch, ip_ker, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-
+    printf("Mensaje\n");
     char* puerto_kernel_interrupt = config_get_string_value(config, "PUERTO_KERNEL_INTERRUPT");
     int kernel_interrupt = conectarAServidorConHandshake(puerto_kernel_interrupt, ip_ker,identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-    
+    printf("Mensaje\n");
     config_destroy(config);
     //Fin de configuraciones
-
+printf("Mensaje\n");
     uint8_t codop;
 
     t_instruccion* instruction = NULL;
