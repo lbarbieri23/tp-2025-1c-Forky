@@ -28,7 +28,7 @@
 #define OP_HANDSHAKE        10
 #define OP_IO_GET_WORK      23
 #define OP_IO_DISCONNECT    24 
-#define OP_PREEMPT          25  // Solicitar desalojo de proceso
+#define OP_DESALOJO         25  // Solicitar desalojo de proceso
 
 #define KERNEL_CONFIG_PATH "kernel.config"
 
@@ -271,7 +271,11 @@ void* atender_cpu(void* arg) {
             break;
         }
         
-        if (cpu_op == INIT_PROC) {
+        // LOG: Syscall recibida
+        if (cpu_op == OP_IO_REQUEST) {
+            log_info(datos->logger, "## (%d) - Solicitó syscall: IO", cpu_gen->data1);
+        }
+        else if (cpu_op == INIT_PROC) {
             // Inyección de nuevo proceso
             t_pcb* new_pcb = malloc(sizeof(t_pcb));
             if (!new_pcb) {
@@ -288,6 +292,8 @@ void* atender_cpu(void* arg) {
             // Inicializar campos de planificación
             inicializar_planificacion_pcb(new_pcb, estimacion_inicial_global);
             
+            // LOG: Creación de proceso
+            log_info(datos->logger, "## (%d) Se crea el proceso - Estado: NEW", new_pcb->pid);
             // Acceso seguro a cola_new
             pthread_mutex_lock(&mutex_cola_new);
             list_add(cola_new, new_pcb);
@@ -405,6 +411,16 @@ void* atender_cpu(void* arg) {
                 log_info(datos->logger, "PID %d: Estimación actualizada - Tiempo real: %d, Nueva estimación: %.2f", 
                          pid_exit, pcb->tiempo_ejecucion_acumulado, pcb->tiempo_estimado);
                 
+                // LOG: Fin de proceso
+                log_info(datos->logger, "## (%d) - Finaliza el proceso", pid_exit);
+                // LOG: Métricas de estado (ejemplo, debes adaptar a tu estructura)
+                // Supón que tienes funciones get_metric_count(pcb, "NEW") y get_metric_time(pcb, "NEW")
+                log_info(datos->logger, "## (%d) - Métricas de estado: NEW (%d) (%d), READY (%d) (%d)",
+                    pid_exit,
+                    get_metric_count(pcb, "NEW"), get_metric_time(pcb, "NEW"),
+                    get_metric_count(pcb, "READY"), get_metric_time(pcb, "READY")
+                    // ... otros estados ...
+                );
                 // Liberar recursos del PCB
                 if (pcb->metricas_estado) list_destroy_and_destroy_elements(pcb->metricas_estado, free);
                 if (pcb->metricas_tiempo) list_destroy_and_destroy_elements(pcb->metricas_tiempo, free);
@@ -675,14 +691,15 @@ void verificar_preemption_srt() {
             // ¿El proceso en READY tiene menor tiempo restante?
             if (mejor_candidato->tiempo_restante < estado->pcb_ejecutando->tiempo_restante) {
                 // ¡PREEMPTION NECESARIA!
-                log_info(logger_global, "PREEMPTION: PID %d (tiempo restante: %.2f) desaloja a PID %d (tiempo restante: %.2f) en CPU %d",
+                log_info(logger_global, "## (%d) - Desalojado por algoritmo %s", estado->pid_ejecutando, algoritmo_corto_plazo_global);
+                log_info(logger_global, "DESALOJO: PID %d (tiempo restante: %.2f) desaloja a PID %d (tiempo restante: %.2f) en CPU %d",
                          mejor_candidato->pid, mejor_candidato->tiempo_restante,
                          estado->pid_ejecutando, estado->pcb_ejecutando->tiempo_restante,
                          estado->id_cpu);
                 
                 // Enviar solicitud de desalojo a Memoria
-                t_generico* preempt_req = crear_generico(estado->pid_ejecutando, 0, "PREEMPT");
-                if (enviar_generico(fd_mem_global, OP_PREEMPT, preempt_req) >= 0) {
+                t_generico* preempt_req = crear_generico(estado->pid_ejecutando, 0, "DESALOJO");
+                if (enviar_generico(fd_mem_global, OP_DESALOJO, preempt_req) >= 0) {
                     log_info(logger_global, "Solicitud de desalojo enviada a Memoria para PID %d", estado->pid_ejecutando);
                     
                     // Mover el proceso desalojado de vuelta a READY
@@ -880,6 +897,7 @@ int main(int argc, char* argv[]) {
             list_add(cola_ready, pcb);
             pthread_mutex_unlock(&mutex_cola_ready);
             pthread_mutex_unlock(&mutex_cola_susp_ready);
+            log_info(logger, "## (%d) Pasa del estado SUSP_READY al estado READY", pcb->pid);
             log_info(logger, "PID %d: SUSP_READY -> READY", pcb->pid);
         } else {
             pthread_mutex_unlock(&mutex_cola_susp_ready);
@@ -914,6 +932,8 @@ int main(int argc, char* argv[]) {
                                         pthread_mutex_lock(&mutex_cola_ready);
                                         list_add(cola_ready, pcb);
                                         pthread_mutex_unlock(&mutex_cola_ready);
+                                        // LOG: Cambio de estado
+                                        log_info(logger, "## (%d) Pasa del estado NEW al estado READY", pcb->pid);
                                         log_info(logger, "PID %d: NEW -> READY (FIFO)", pcb->pid);
                                     }
                                 }
@@ -1083,6 +1103,7 @@ int main(int argc, char* argv[]) {
                                 pthread_mutex_unlock(&mutex_lista_bloqueos);
                             }
                             
+                            log_info(logger, "## (%d) - Bloqueado por IO: %s", pcb->pid, nombre_dispositivo);
                             log_info(logger, "PID %d: EXEC -> BLOCK (%s, sleeptime: %d)", pid, nombre_dispositivo, sleeptime);
                             
                             log_info(logger, "PID %d: Agregado a cola de espera para dispositivo '%s' (posición %d)", 
@@ -1138,6 +1159,7 @@ int main(int argc, char* argv[]) {
                         
                         if (pcb_io) {
                             free(pcb_io);
+                            log_info(logger, "## (%d) finalizó IO y pasa a READY", pid_complete);
                             log_info(logger, "PID %d: Completó I/O en dispositivo '%s'", pid_complete, dispositivo->nombre_dispositivo);
                         }
                         
@@ -1229,23 +1251,23 @@ int main(int argc, char* argv[]) {
                         log_info(logger, "Dispositivo I/O '%s' removido del sistema", nombre_dispositivo);
                     }
                 }
-                else if (op_code == OP_PREEMPT) {
-                    // Solicitud de preempción de proceso
+                else if (op_code == OP_DESALOJO) {
+                    // Solicitud de desalojo de proceso
                     uint32_t pid_preempt = io_gen->data1;
                     t_pcb* pcb_preempt = buscar_pcb_por_pid(pid_preempt);
 
                     if (pcb_preempt) {
-                        log_info(logger, "PID %d: Solicitud de preempción recibida", pid_preempt);
-                        // Notificar a Memoria que el proceso debe ser preemptado
+                        log_info(logger, "PID %d: Solicitud de desalojo recibida", pid_preempt);
+                        // Notificar a Memoria que el proceso debe ser desalojado
                         t_generico* preempt_gen = crear_generico(pid_preempt, 0, "");
-                        if (enviar_generico(fd_mem, OP_PREEMPT, preempt_gen) < 0) {
-                            log_error(logger, "Fallo al notificar preempción a Memoria para PID %d", pid_preempt);
+                        if (enviar_generico(fd_mem, OP_DESALOJO, preempt_gen) < 0) {
+                            log_error(logger, "Fallo al notificar desalojo a Memoria para PID %d", pid_preempt);
                         } else {
-                            log_info(logger, "Notificada preempción a Memoria para PID %d", pid_preempt);
+                            log_info(logger, "Notificado desalojo a Memoria para PID %d", pid_preempt);
                         }
                         destroy_generico(preempt_gen);
                     } else {
-                        log_warning(logger, "Solicitud de preempción para PID %d no encontrada", pid_preempt);
+                        log_warning(logger, "Solicitud de desalojo para PID %d no encontrada", pid_preempt);
                     }
                 }
                 destroy_generico(io_gen);
