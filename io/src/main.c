@@ -80,33 +80,40 @@ int main(int argc, char* argv[]) {
     //Bucle de polling para solicitar trabajo del Kernel
     while (1) {
         // 1) Solicitar trabajo al Kernel
+        /*
         int conexionKernel_work = conectarAServidor(puertoDeKernel, ip);
         if (conexionKernel_work < 0) {
             log_error(logger, "No se pudo conectar al Kernel para solicitar trabajo");
             sleep(1);
             continue;
         }
-        
+        */
+
         t_generico* solicitud = crear_generico(0, 0, nombre_interfaz);
+        //enviar_generico(conexionKernel_work, OP_IO_GET_WORK, solicitud);
+        destroy_generico(solicitud);
+        //close(conexionKernel_work);
+            sleep(1);
+        /*t_generico* solicitud = crear_generico(0, 0, nombre_interfaz);
         if (enviar_generico(conexionKernel_work, OP_IO_GET_WORK, solicitud) < 0) {
             log_error(logger, "Error al solicitar trabajo al Kernel");
             destroy_generico(solicitud);
             close(conexionKernel_work);
             sleep(1);
             continue;
-        }
+        */}
         destroy_generico(solicitud);
         
         // 2) Recibir respuesta del Kernel
         uint8_t codop;
-        t_generico* trabajo = recibir_generico(conexionKernel_work, &codop);
+        t_generico* trabajo = recibir_generico(conexionKernel, &codop);
         
         if (trabajo && codop == OP_IO_REQUEST) {
             // Verificar si hay trabajo real
             if (strcmp(trabajo->str_generico, "NO_WORK") == 0) {
                 // No hay trabajo - esperar antes de volver a preguntar
                 destroy_generico(trabajo);
-                close(conexionKernel_work);
+                //close(conexionKernel_work);
                 sleep(1);
                 continue;
             }
@@ -118,20 +125,21 @@ int main(int argc, char* argv[]) {
             usleep(tiempo_io * 1000);
             log_info(logger, "## PID: %d - Fin de IO", pid);
             
-            // 3) Notificar completación al Kernel
+            // 3) Notificar completación al Kernel}
+            
             int conexionKernel_complete = conectarAServidor(puertoDeKernel, ip);
             if (conexionKernel_complete >= 0) {
                 t_generico* completado = crear_generico(pid, 0, nombre_interfaz);
-                if (enviar_generico(conexionKernel_complete, OP_IO_COMPLETE, completado) < 0) {
-                    log_error(logger, "Error al notificar completación al Kernel");
-                }
+                // if (enviar_generico(conexionKernel, OP_IO_COMPLETE, completado) < 0) {
+                //     log_error(logger, "Error al notificar completación al Kernel");
+                // }
                 destroy_generico(completado);
-                close(conexionKernel_complete);
+                //close(conexionKernel_complete);
             }
+        
         }
         
         if (trabajo) destroy_generico(trabajo);
-        close(conexionKernel_work);
         
         // Breve pausa antes de solicitar más trabajo
         usleep(100000); // 100ms
