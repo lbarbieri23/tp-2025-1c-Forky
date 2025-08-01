@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <commons/collections/list.h>
 #include <unistd.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -771,6 +772,49 @@ void remover_dispositivo_io(t_dispositivo_io* dispositivo_target) {
         }
     }
     pthread_mutex_unlock(&mutex_dispositivos_io);
+}
+
+// Estructura y funciones auxiliares para métricas de estado de proceso
+typedef struct {
+    char estado[32];
+    int count;
+    int tiempo;
+} t_metrica_estado;
+
+int get_metric_count(t_pcb* pcb, const char* estado) {
+    for (int i = 0; i < list_size(pcb->metricas_estado); i++) {
+        t_metrica_estado* met = list_get(pcb->metricas_estado, i);
+        if (strcmp(met->estado, estado) == 0)
+            return met->count;
+    }
+    return 0;
+}
+
+int get_metric_time(t_pcb* pcb, const char* estado) {
+    for (int i = 0; i < list_size(pcb->metricas_estado); i++) {
+        t_metrica_estado* met = list_get(pcb->metricas_estado, i);
+        if (strcmp(met->estado, estado) == 0)
+            return met->tiempo;
+    }
+    return 0;
+}
+
+void update_metric(t_pcb* pcb, const char* estado, int tiempo_en_estado) {
+    for (int i = 0; i < list_size(pcb->metricas_estado); i++) {
+        t_metrica_estado* met = list_get(pcb->metricas_estado, i);
+        if (strcmp(met->estado, estado) == 0) {
+            met->count++;
+            met->tiempo += tiempo_en_estado;
+            return;
+        }
+    }
+    // Si no existe, crear nueva métrica
+    t_metrica_estado* nueva = malloc(sizeof(t_metrica_estado));
+    strncpy(nueva->estado, estado, sizeof(nueva->estado)-1);
+    nueva->estado[sizeof(nueva->estado)-1] = '\0';
+    nueva->count = 1;
+    nueva->tiempo = tiempo_en_estado;
+    list_add(pcb->metricas_estado, nueva);
 }
 
 int main(int argc, char* argv[]) {
