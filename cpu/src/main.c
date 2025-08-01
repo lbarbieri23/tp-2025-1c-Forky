@@ -80,6 +80,7 @@ int process_id;     //Global, así todas las funciones pueden acceder
 int program_counter;
 int conexionMemoria;
 int kernel_dispatch;
+bool ejecutarCicloDeInstruccion = true;
 
 int main(int argc, char* argv[]) {
     t_config* config;           //Iniciar Configuración
@@ -90,12 +91,12 @@ int main(int argc, char* argv[]) {
 
 	config = config_create(path);
     free(path);
-
+    
 
     //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
     ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
     //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
-    array_tlb = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
+    array_tlb = malloc(sizeof(entrada_tlb) * ENTRADAS_TLB);
     for (int i = 0; i < ENTRADAS_TLB; i++) {    //Llenar array_tlb con entradas vacías
         array_tlb[i].pid = 0;
         array_tlb[i].nroPagina = 0;
@@ -120,6 +121,7 @@ int main(int argc, char* argv[]) {
 
     }
     
+    
     REEMPLAZO_CACHE = config_get_string_value(config, "REEMPLAZO_CACHE");
     RETARDO_CACHE = config_get_int_value(config, "RETARDO_CACHE");
 
@@ -136,27 +138,26 @@ int main(int argc, char* argv[]) {
         identificadorCPU = atoi(argv[1]);
     }
 
-
+    log_info(logger, "INICIANDO CPU...");
     //Cargar configuraciones. Puertos
     char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
     char* puertoDeMemoria = config_get_string_value(config, "PUERTO_MEMORIA");
+    //printf("Mensaje 3\n");
     conexionMemoria = conectarAServidor(puertoDeMemoria, ip_mem);
+    printf("Mensaje 4\n");
 
     //asignarTamanoYNiveles(conexionMemoria); //Ya conectado con Memoria, puedo pedirle el tamaño de página y cantidad de niveles
 
     char* ip_ker = config_get_string_value(config, "IP_KERNEL");
     char* puerto_kernel_dispatch = config_get_string_value(config, "PUERTO_KERNEL_DISPATCH");
     kernel_dispatch = conectarAServidorConHandshake(puerto_kernel_dispatch, ip_ker, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-
     char* puerto_kernel_interrupt = config_get_string_value(config, "PUERTO_KERNEL_INTERRUPT");
     int kernel_interrupt = conectarAServidorConHandshake(puerto_kernel_interrupt, ip_ker,identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-    
     config_destroy(config);
     //Fin de configuraciones
 
     uint8_t codop;
 
-    bool ejecutarCicloDeInstruccion = true;
     t_instruccion* instruction = NULL;
 
     while (true) {
@@ -178,7 +179,7 @@ int main(int argc, char* argv[]) {
         while (ejecutarCicloDeInstruccion)
         {
             t_instruccion instr;
-    
+            
             instr = fetch(process_id, program_counter, conexionMemoria);
             
             instr = decode(instr);
@@ -187,7 +188,8 @@ int main(int argc, char* argv[]) {
 
             check_interrupt(kernel_interrupt);
         }
-
+        log_info(logger, "FIN DE CICLO DE EJECUCIÓN PARA PID");;
+        process_id = 0;
     }
 
     for (int i = 0; i < ENTRADAS_CACHE; i++) {
@@ -300,7 +302,7 @@ void execute(t_instruccion instr) {
             int idx = pagina_en_cache(nro_pagina);
 
             char* r = malloc(instr.parametro2 + 1);
-            memcpy(r, array_cache_paginas[idx].frame+ offset, instr.parametro2);
+            memcpy(r, array_cache_paginas[idx].contenido + offset, instr.parametro2);
             r[instr.parametro2] = '\0';
 
             log_info(logger, "PID: %d - Lectura en caché: %s", process_id, r);
@@ -337,6 +339,7 @@ void execute(t_instruccion instr) {
             destroy_generico(gen_exit);
             process_id = 0;
             program_counter = 0;
+            ejecutarCicloDeInstruccion=false;
             break;
         
         default:
@@ -348,7 +351,7 @@ void execute(t_instruccion instr) {
 
 void check_interrupt(int kernel_interrupt) {
     uint8_t codop;
-    t_generico* gen_interrupt = recibir_generico(kernel_interrupt, &codop);
+    t_generico* gen_interrupt = recibir_generico(kernel_interrupt, &codop); //!
     if (codop == 40 && gen_interrupt->data1 == process_id) {  // DEFINE 40 INTERRUPT
         log_info(logger, "## Llega interrupción al puerto Interrupt");
         flush_pagina_a_memoria(process_id, gen_interrupt->data1, gen_interrupt->data2);
