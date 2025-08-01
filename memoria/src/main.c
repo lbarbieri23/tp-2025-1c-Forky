@@ -627,7 +627,6 @@ int main(int argc, char* argv[]) {
 
     t_config* config;
     char* path = getcwd(NULL, 0);
-    //string_append(&path, "/memoria.config");
     string_append(&path, "/");
     string_append(&path, argv[1]);
     log_info(logger, "archivo configuracion: %s", path);

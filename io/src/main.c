@@ -23,22 +23,28 @@ int main(int argc, char* argv[]) {
     saludar("io");
     // Validar parámetros de entrada
     char* nombre_interfaz;
-    if (argc != 2) {
-        printf("Uso: %s [nombre_interfaz]\n", argv[0]);
-        nombre_interfaz = "DISCO";
-        //return EXIT_FAILURE;
-        string_append(&path, argv[1]);
-    }else{
-        nombre_interfaz = argv[1];
-        string_append(&path, argv[2]);
-    }
+    char *path = getcwd(NULL, 0);
     t_log* logger;
     logger = log_create("io.log", "IO", true, log_level);
+    string_append(&path, "/"); 
+    if (argc == 2) { // commando y config
+        nombre_interfaz = "DISCO";
+        printf("Uso: %s [nombre_interfaz]\n", nombre_interfaz);
+        //return EXIT_FAILURE;
+        string_append(&path, argv[1]);
+    } else if (argc == 3) { // commando, nombre_interfaz y config
+        nombre_interfaz = argv[1];
+        printf("Uso: %s [nombre_interfaz]\n", nombre_interfaz);
+        string_append(&path, argv[2]);
+    } else {
+        log_error(logger, "IO: incorrecta cantidad de parámetros");
+        return EXIT_FAILURE;
+    }
+
     log_info(logger, "archivo configuracion: %s", path);
     
-    t_config* config;           //Iniciar Configuración
-    char *path= getcwd(NULL, 0);    
-    //string_append(&path, "/io.config");
+    //Iniciar Configuración
+    t_config* config;   
 	config = config_create(path);
     free(path);
     
