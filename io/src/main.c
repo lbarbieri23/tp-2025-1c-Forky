@@ -127,15 +127,15 @@ int main(int argc, char* argv[]) {
             
             // 3) Notificar completación al Kernel}
             
-            int conexionKernel_complete = conectarAServidor(puertoDeKernel, ip);
-            if (conexionKernel_complete >= 0) {
-                t_generico* completado = crear_generico(pid, 0, nombre_interfaz);
-                // if (enviar_generico(conexionKernel, OP_IO_COMPLETE, completado) < 0) {
-                //     log_error(logger, "Error al notificar completación al Kernel");
-                // }
-                destroy_generico(completado);
-                //close(conexionKernel_complete);
-            }
+            // int conexionKernel_complete = conectarAServidor(puertoDeKernel, ip);
+            // if (conexionKernel_complete >= 0) {
+            //     t_generico* completado = crear_generico(pid, 0, nombre_interfaz);
+            //     // if (enviar_generico(conexionKernel, OP_IO_COMPLETE, completado) < 0) {
+            //     //     log_error(logger, "Error al notificar completación al Kernel");
+            //     // }
+            //     destroy_generico(completado);
+            //     //close(conexionKernel_complete);
+            // }
         
         }
         
