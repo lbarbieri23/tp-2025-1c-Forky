@@ -135,26 +135,20 @@ int main(int argc, char* argv[]) {
         identificadorCPU = atoi(argv[1]);
     }
 
-    printf("Mensaje 1\n");
     //Cargar configuraciones. Puertos
     char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
-    printf("Mensaje 2\n");
     char* puertoDeMemoria = config_get_string_value(config, "PUERTO_MEMORIA");
-    printf("Mensaje 3\n");
+    //printf("Mensaje 3\n");
     conexionMemoria = conectarAServidor(puertoDeMemoria, ip_mem);
     printf("Mensaje 4\n");
 
     //asignarTamanoYNiveles(conexionMemoria); //Ya conectado con Memoria, puedo pedirle el tamaño de página y cantidad de niveles
 
     char* ip_ker = config_get_string_value(config, "IP_KERNEL");
-    printf("Mensaje 5\n");
     char* puerto_kernel_dispatch = config_get_string_value(config, "PUERTO_KERNEL_DISPATCH");
-    printf("Mensaje 6\n");
     kernel_dispatch = conectarAServidorConHandshake(puerto_kernel_dispatch, ip_ker, identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-    printf("Mensaje\n");
     char* puerto_kernel_interrupt = config_get_string_value(config, "PUERTO_KERNEL_INTERRUPT");
     int kernel_interrupt = conectarAServidorConHandshake(puerto_kernel_interrupt, ip_ker,identificadorCPU); //COMO PARTE DEL HANDSHAKE, ENVIAR MI IDENTIFICADOR DE CPU
-    printf("Mensaje\n");
     config_destroy(config);
     //Fin de configuraciones
 
@@ -353,7 +347,7 @@ void execute(t_instruccion instr) {
 
 void check_interrupt(int kernel_interrupt) {
     uint8_t codop;
-    t_generico* gen_interrupt = recibir_generico(kernel_interrupt, &codop);
+    t_generico* gen_interrupt = recibir_generico(kernel_interrupt, &codop); //!
     if (codop == 40 && gen_interrupt->data1 == process_id) {  // DEFINE 40 INTERRUPT
         log_info(logger, "## Llega interrupción al puerto Interrupt");
         flush_pagina_a_memoria(process_id, gen_interrupt->data1, gen_interrupt->data2);
