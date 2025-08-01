@@ -93,7 +93,7 @@ int main(int argc, char* argv[]) {
     //Cargar configuraciones. ENTRADAS_TLB hasta LOG_LEVEL
     ENTRADAS_TLB = config_get_int_value(config, "ENTRADAS_TLB");
     //Ahora que tengo ENTRADAS_CACHE, sí puedo asignar array_cache_paginas.
-    array_tlb = malloc(sizeof(entrada_cache) * ENTRADAS_CACHE);
+    array_tlb = malloc(sizeof(entrada_tlb) * ENTRADAS_TLB);
     for (int i = 0; i < ENTRADAS_TLB; i++) {    //Llenar array_tlb con entradas vacías
         array_tlb[i].pid = 0;
         array_tlb[i].nroPagina = 0;
@@ -135,6 +135,7 @@ int main(int argc, char* argv[]) {
         identificadorCPU = atoi(argv[1]);
     }
 
+    log_info(logger, "INICIANDO CPU...");
     //Cargar configuraciones. Puertos
     char* ip_mem = config_get_string_value(config, "IP_MEMORIA");
     char* puertoDeMemoria = config_get_string_value(config, "PUERTO_MEMORIA");
