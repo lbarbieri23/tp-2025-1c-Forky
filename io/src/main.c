@@ -24,8 +24,9 @@ int main(int argc, char* argv[]) {
     // Validar parámetros de entrada
     char* nombre_interfaz;
     char *path = getcwd(NULL, 0);
-    t_log* logger;
-    logger = log_create("io.log", "IO", true, log_level);
+
+
+
     string_append(&path, "/"); 
     if (argc == 2) { // commando y config
         nombre_interfaz = "DISCO";
@@ -37,18 +38,22 @@ int main(int argc, char* argv[]) {
         printf("Uso: %s [nombre_interfaz]\n", nombre_interfaz);
         string_append(&path, argv[2]);
     } else {
-        log_error(logger, "IO: incorrecta cantidad de parámetros");
+        printf("IO: incorrecta cantidad de parámetros\n");
         return EXIT_FAILURE;
     }
-
-    log_info(logger, "archivo configuracion: %s", path);
-    
     //Iniciar Configuración
     t_config* config;   
 	config = config_create(path);
-    free(path);
     
     t_log_level log_level = log_level_from_string(config_get_string_value(config, "LOG_LEVEL"));
+    
+    t_log* logger;
+    logger = log_create("io.log", "IO", true, log_level);
+    log_info(logger, "archivo configuracion: %s", path);
+    
+
+    free(path);
+    
     log_info(logger, "Iniciando interfaz IO: %s", nombre_interfaz);
     
     char* puertoDeKernel = config_get_string_value(config, "PUERTO_KERNEL");   //Iniciar conexión-cliente con Kernel
