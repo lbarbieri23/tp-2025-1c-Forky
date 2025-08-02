@@ -27,6 +27,7 @@
 #define OP_WRITE 25
 #define OP_READ_PAGE 26
 #define OP_WRITE_PAGE 27
+#define OP_DESALOJO 26
 
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 t_list* lista_procesos_memoria;
@@ -520,12 +521,14 @@ void inicializar_swap(t_config* config) {
 }
 
 void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
+    printf("escribir_en_swap\n");
     char* path = config_get_string_value(cfg, "PATH_SWAP");
     int offset = list_size(tabla_swap) * tamanio_pagina;
     FILE* f = fopen(path, "r+b"); fseek(f, offset, SEEK_SET);
     fwrite(contenido, tamanio_pagina, 1, f); fclose(f);
     t_swap_entry* e = malloc(sizeof(t_swap_entry));
     e->pid = pid; e->pagina_logica = pag; e->offset_archivo = offset;
+    printf("escribir_en_swap - list_add - PID: %d, Pagina: %d, Offset: %d\n", e->pid, e->pagina_logica, e->offset_archivo);
     list_add(tabla_swap, e);
     incrementar_metrica_proceso(pid, "bajadas_swap"); // Métrica del proceso
     metricas.bajadas_swap++; // Mantener métrica global
@@ -598,6 +601,31 @@ void desuspender_proceso(int pid, t_config* config) {
             break;
         }
     }
+    pthread_mutex_unlock(&mutex);
+}
+
+// libera memoria de un proceso suspendido por IO por ej., y guarda su data en swap
+void liberar_memoria_guardar_swap(int pid, t_config* config){
+    pthread_mutex_lock(&mutex);
+
+    // 1ero, guardo en swap
+    for (int i = 0; i < list_size(lista_procesos_memoria); i++) {
+        t_proceso_memoria* p = list_get(lista_procesos_memoria, i);
+        if (p->pid == pid && !p->esta_suspendido) {
+            for (int j = 0; j < p->cantidad_paginas; j++) {
+                void* origen = memoria_usuario + (j * tamanio_pagina);
+                escribir_en_swap(pid, j, origen, config);
+            }
+            p->esta_suspendido = true;
+            metricas.procesos_suspendidos++;
+            printf("Proceso %d suspendido\n", pid);
+            break;
+        }
+    }
+    
+    // 2ndo, libero memoria
+
+
     pthread_mutex_unlock(&mutex);
 }
 
@@ -810,12 +838,22 @@ bool escribir_pagina_completa(int direccion_fisica, void* datos) {
 
 int main(int argc, char* argv[]) {
     saludar("memoria");
+    t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
+    if (argc < 2) {
+        log_error(logger, "falta parametro para el archivo configuracion");
+        return EXIT_FAILURE;
+    }
+
+
+    log_info(logger, "arg configuracion: %s", argv[1]);
     lista_procesos_memoria = list_create();
     tabla_swap = list_create();
 
     t_config* config;
     char* path = getcwd(NULL, 0);
-    string_append(&path, "/memoria.config");
+    string_append(&path, "/");
+    string_append(&path, argv[1]);
+    log_info(logger, "archivo configuracion: %s", path);
     config = config_create(path);
     config_global = config; // Asignar config global
     
@@ -841,8 +879,7 @@ int main(int argc, char* argv[]) {
     inicializar_cache();
     inicializar_swap(config);
     free(path);
-
-    t_log* logger = log_create("memoria.log", "Memoria", 1, LOG_LEVEL_INFO);
+    
 
     // CPU
     char* puerto2 = config_get_string_value(config, "PUERTO2");
@@ -865,6 +902,7 @@ int main(int argc, char* argv[]) {
 
         // --- INICIAR PROCESO: el Kernel envía PID y ruta del archivo de pseudocódigo ---
         if (op == INIT_PROC) {
+            log_info(logger, "INIT_PROC: %d", op);
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
 
@@ -920,6 +958,7 @@ int main(int argc, char* argv[]) {
 
         // --- SUSPENDER PROCESO: guarda páginas en swap ---
         else if (op == OP_SUSPENDER_PROCESO) {
+            log_info(logger, "OP_SUSPENDER_PROCESO: %d", op);
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
             
@@ -932,6 +971,7 @@ int main(int argc, char* argv[]) {
 
         // --- DESUSPENDER PROCESO: restaura páginas desde swap ---
         else if (op == OP_DESUSPENDER_PROCESO) {
+            log_info(logger, "OP_DESUSPENDER_PROCESO: %d", op);
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
             
@@ -944,6 +984,7 @@ int main(int argc, char* argv[]) {
 
         // --- FINALIZAR PROCESO: libera completamente el proceso ---
         else if (op == OP_FINALIZAR_PROCESO) {
+            log_info(logger, "OP_FINALIZAR_PROCESO: %d", op);
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
 
@@ -956,6 +997,7 @@ int main(int argc, char* argv[]) {
 
         // --- MEMORY DUMP: genera archivo con estado completo ---
         else if (op == OP_MEMORY_DUMP) {
+            log_info(logger, "OP_MEMORY_DUMP: %d", op);
             int pid;
             recv(client_fd, &pid, sizeof(int), 0);
 
@@ -971,6 +1013,7 @@ int main(int argc, char* argv[]) {
 
         // --- READ: CPU lee de memoria ---
         else if (op == OP_READ) {
+            log_info(logger, "OP_READ: %d", op);
             int pid, direccion_logica;
             recv(client_fd, &pid, sizeof(int), 0);
             recv(client_fd, &direccion_logica, sizeof(int), 0);
@@ -988,6 +1031,7 @@ int main(int argc, char* argv[]) {
 
         // --- WRITE: CPU escribe en memoria ---
         else if (op == OP_WRITE) {
+            log_info(logger, "OP_WRITE: %d", op);
             int pid, direccion_logica, valor;
             recv(client_fd, &pid, sizeof(int), 0);
             recv(client_fd, &direccion_logica, sizeof(int), 0);
@@ -1038,6 +1082,7 @@ int main(int argc, char* argv[]) {
         }
 
         else if (op == OP_GET_INSTRUCTIONS) {
+            log_info(logger, "OP_GET_INSTRUCTIONS: %d", op);
             const char* instrucciones[] = {"read", "WRITE", "IO", "HANDSHAKE", "FIN"};
             int count = sizeof(instrucciones) / sizeof(instrucciones[0]);
             char lista[1024] = {0};
@@ -1051,11 +1096,26 @@ int main(int argc, char* argv[]) {
         }
 
         else if (op == OP_GET_FREE_SPACE) {
+            log_info(logger, "OP_GET_FREE_SPACE: %d", op);
             char espacio_libre[50];
             snprintf(espacio_libre, 50, "%d", cantidad_marcos * tamanio_pagina - (metricas.lecturas_memoria + metricas.escrituras_memoria) * sizeof(int));
             t_generico* resp_free = crear_generico(0, 0, espacio_libre);
             enviar_generico(client_fd, OP_GET_FREE_SPACE, resp_free);
             destroy_generico(resp_free);
+        }
+
+        // Plan. a corto plazo. 
+        // Se va de memoria y pasa a swap
+        else if (op == OP_DESALOJO){
+            log_info(logger, "OP_DESALOJO: %d", op);
+
+            int pid;
+            recv(client_fd, &pid, sizeof(int), 0);
+            liberar_memoria_guardar_swap(pid, config);
+
+            t_generico* ok = crear_generico(0, 0, "OK");
+            enviar_generico(client_fd, OP_DESALOJO, ok);
+            destroy_generico(ok);
         }
 
         destroy_generico(recibir_generico(client_fd, &op));

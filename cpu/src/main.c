@@ -85,7 +85,10 @@ bool ejecutarCicloDeInstruccion = true;
 int main(int argc, char* argv[]) {
     t_config* config;           //Iniciar Configuración
     char *path= getcwd(NULL, 0);    
-    string_append(&path, "/cpu.config");
+    //string_append(&path, "/cpu.config");
+    string_append(&path, "/");
+    string_append(&path, argv[1]);
+    
 	config = config_create(path);
     free(path);
     
