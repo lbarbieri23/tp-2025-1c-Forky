@@ -426,12 +426,14 @@ void inicializar_swap(t_config* config) {
 }
 
 void escribir_en_swap(int pid, int pag, void* contenido, t_config* cfg) {
+    printf("escribir_en_swap\n");
     char* path = config_get_string_value(cfg, "PATH_SWAPFILE");
     int offset = list_size(tabla_swap) * tamanio_pagina;
     FILE* f = fopen(path, "r+b"); fseek(f, offset, SEEK_SET);
     fwrite(contenido, tamanio_pagina, 1, f); fclose(f);
     t_swap_entry* e = malloc(sizeof(t_swap_entry));
     e->pid = pid; e->pagina_logica = pag; e->offset_archivo = offset;
+    printf("escribir_en_swap - list_add - PID: %d, Pagina: %d, Offset: %d\n", e->pid, e->pagina_logica, e->offset_archivo);
     list_add(tabla_swap, e);
     metricas.accesos_swap++;
     printf("Página %d de PID %d guardada en SWAP (offset %d)\n", pag, pid, offset);
