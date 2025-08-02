@@ -448,7 +448,7 @@ void* manejarCPU(void* arg) {
                     switch(instruccion->operacion) {
                         case NOOP: nombre_op = "NOOP"; break;
                         case WRITE: nombre_op = "WRITE"; break;
-                        case read: nombre_op = "READ"; break;
+                        case READ: nombre_op = "READ"; break;
                         case GOTO: nombre_op = "GOTO"; break;
                         case IO: nombre_op = "IO"; break;
                         case INIT_PROC: nombre_op = "INIT_PROC"; break;
