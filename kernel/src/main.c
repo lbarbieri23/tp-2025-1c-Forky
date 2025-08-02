@@ -822,7 +822,12 @@ int main(int argc, char* argv[]) {
     saludar("kernel");
     char* cwd = getcwd(NULL, 0);
     string_append(&cwd, "/");
-    string_append(&cwd, KERNEL_CONFIG_PATH);
+
+    //string_append(&cwd, KERNEL_CONFIG_PATH);
+    string_append(&cwd, argv[1]);
+    // 2. Inicializar logger
+    t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
+    log_info(logger, "archivo configuracion: %s", cwd);
     t_config* config = config_create(cwd);
     free(cwd);  
     TIEMPO_SUSPENSION = config_get_int_value(config, "TIEMPO_SUSPENSION"); //edit
@@ -833,9 +838,7 @@ int main(int argc, char* argv[]) {
 // Leer parámetros para estimación de tiempos
     double alfa = config_get_double_value(config, "ALFA");
     int estimacion_inicial = config_get_int_value(config, "ESTIMACION_INICIAL");
-
-// 2. Inicializar logger
-    t_log* logger = log_create("kernel.log", "KERNEL", true, LOG_LEVEL_INFO);
+    
     log_info(logger, "Kernel iniciado");
 
 // 3. Inicializar mutexes para hilos
