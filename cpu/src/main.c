@@ -10,7 +10,7 @@
 #define GET_FREE_SPACE     12  // Consultar espacio libre en memoria
 #define SUSPENDER_PROCESO  20  // Suspender un proceso (enviarlo a swap)
 #define DESUSPENDER_PROCESO 21 // Desuspender un proceso (traerlo de swap)
-#define FINALIZAR_PROCESO  22  // Finalizar y liberar un proceso
+#define OP_EXIT  22  // Finalizar y liberar un proceso
 #define MEMORY_DUMP        23  // Generar volcado de memoria
 #define READ               24  // Leer datos de memoria
 #define WRITE              25  // Escribir datos en memoria
