@@ -29,7 +29,7 @@
 #define OP_HANDSHAKE        10
 #define OP_IO_GET_WORK      23
 #define OP_IO_DISCONNECT    24 
-#define OP_DESALOJO         25  // Solicitar desalojo de proceso
+#define OP_DESALOJO         26
 
 #define KERNEL_CONFIG_PATH "kernel.config"
 
